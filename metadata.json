@@ -1,0 +1,6 @@
+{
+  "name": "Calculadora de Recursos - Boom Beach",
+  "description": "Calculadora responsiva para comparar recursos da base e do barco dos nativos com o custo de evoluções no Boom Beach.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
