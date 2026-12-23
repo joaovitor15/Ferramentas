@@ -2,7 +2,7 @@ export type ResourceKey = 'madeira' | 'pedra' | 'ferro' | 'ouro';
 export type ConstructionResourceKey = 'madeira' | 'pedra' | 'ferro';
 export type TargetTab = 'construcao' | 'arsenal';
 export type ComparisonMode = 'base_e_barco' | 'somente_base';
-export type AppScreen = 'home' | 'calculadora' | 'recrutamento';
+export type AppScreen = 'home' | 'calculadora' | 'recrutamento' | 'tracker';
 
 export interface ResourceInputSet {
   madeira: string;

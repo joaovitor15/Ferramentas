@@ -14,6 +14,7 @@ import { ResourceSection } from './components/ResourceSection';
 import { ResultPanel } from './components/ResultPanel';
 import { UpgradeTargetModal } from './components/UpgradeTargetModal';
 import { UpgradeTargetSummary } from './components/UpgradeTargetSummary';
+import { TrackerView } from './components/tracker/TrackerView';
 import { useAuth } from './hooks/useAuth';
 import { useCloudSync } from './hooks/useCloudSync';
 import { useLeadersSync } from './hooks/useLeadersSync';
@@ -62,8 +63,22 @@ function possuiAlgumValor(estado: CalculatorState): boolean {
   );
 }
 
+function resolverTelaInicial(): AppScreen {
+  if (typeof window === 'undefined') {
+    return 'home';
+  }
+  const params = new URLSearchParams(window.location.search);
+  const tela = params.get('tela') || window.location.hash.replace(/^#/, '');
+  if (tela === 'tracker' || tela === 'calculadora' || tela === 'recrutamento') {
+    return tela;
+  }
+  return 'home';
+}
+
 export default function App() {
-  const [telaAtiva, setTelaAtiva] = useState<AppScreen>('home');
+  const [telaAtiva, setTelaAtiva] = useState<AppScreen>(() =>
+    resolverTelaInicial(),
+  );
   const [estado, setEstado] = useState<CalculatorState>(() => carregarEstadoSalvo());
   const [copiasPorLider, setCopiasPorLider] = useState<LeaderCopiesMap>(() =>
     carregarLideresSalvos(),
@@ -394,6 +409,8 @@ export default function App() {
           onVoltar={handleVoltarInicio}
         />
       )}
+
+      {telaAtiva === 'tracker' && <TrackerView onVoltar={handleVoltarInicio} />}
     </div>
   );
 }
