@@ -41,6 +41,64 @@ function isSameOriginRequest(req: express.Request): boolean {
   }
 }
 
+const DEFAULT_GSHEETS_URL =
+  'https://script.google.com/macros/s/AKfycbyqel2ZyibAr6fpba1h7XMp4rr8FB6TQKgP2a44SlN1_0sRaVZXey7c2cVFpr4frjNRLQ/exec';
+
+function getAllowedQuotesUrl(): string | null {
+  const raw = (
+    process.env.GOOGLE_SHEETS_QUOTES_URL || DEFAULT_GSHEETS_URL
+  ).trim();
+  try {
+    const parsed = new URL(raw);
+    if (
+      parsed.protocol === 'https:' &&
+      parsed.hostname === 'script.google.com' &&
+      parsed.pathname.startsWith('/macros/s/')
+    ) {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+interface NormalizedQuote {
+  ticker: string;
+  price: number;
+  updatedAt: string;
+}
+
+const QUOTES_CACHE_TTL_MS = 60_000;
+let quotesCache: { data: NormalizedQuote[]; fetchedAt: number } | null = null;
+
+function normalizeQuotesPayload(raw: unknown): NormalizedQuote[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out: NormalizedQuote[] = [];
+  for (const row of raw) {
+    if (!row || typeof row !== 'object') continue;
+    const r = row as Record<string, unknown>;
+    const ticker = typeof r.TICKER === 'string' ? r.TICKER.trim().toUpperCase() : '';
+    if (!ticker || ticker.length > 32) continue;
+    const rawPrice = r.ULTIMA_COTACAO;
+    const numericPrice =
+      typeof rawPrice === 'number'
+        ? rawPrice
+        : typeof rawPrice === 'string'
+          ? Number(rawPrice.replace(',', '.').trim())
+          : NaN;
+    if (!Number.isFinite(numericPrice) || numericPrice < 0) continue;
+    const rawDate =
+      typeof r.DATA_ATUALIZACAO === 'string' ? r.DATA_ATUALIZACAO : '';
+    const parsedDate = rawDate ? new Date(rawDate) : new Date();
+    const updatedAt = Number.isNaN(parsedDate.getTime())
+      ? new Date().toISOString()
+      : parsedDate.toISOString();
+    out.push({ ticker, price: numericPrice, updatedAt });
+  }
+  return out;
+}
+
 async function createApp() {
   const app = express();
   app.set('trust proxy', 1);
@@ -101,6 +159,139 @@ async function createApp() {
       });
     } catch {
       res.status(502).json({ error: 'Não foi possível conectar à nuvem' });
+    }
+  });
+
+  app.get('/api/cotacoes', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginRequest(req)) {
+      res.status(403).json({ error: 'Requisição não autorizada.' });
+      return;
+    }
+
+    const force = req.query.force === '1';
+    if (
+      !force &&
+      quotesCache &&
+      Date.now() - quotesCache.fetchedAt < QUOTES_CACHE_TTL_MS
+    ) {
+      res.json({ quotes: quotesCache.data, cached: true });
+      return;
+    }
+
+    const targetUrl = getAllowedQuotesUrl();
+    if (!targetUrl) {
+      res.status(503).json({ error: 'URL da planilha Google não configurada.' });
+      return;
+    }
+
+    try {
+      const response = await fetch(targetUrl, {
+        method: 'GET',
+        redirect: 'follow',
+        signal: AbortSignal.timeout(25_000),
+      });
+      const text = await response.text();
+      if (text.trim().startsWith('<')) {
+        res.status(502).json({
+          error:
+            'A planilha negou acesso. Verifique se a implantação do Apps Script está como "Qualquer pessoa".',
+        });
+        return;
+      }
+      const parsed: unknown = JSON.parse(text);
+      const normalized = normalizeQuotesPayload(parsed);
+      if (!normalized) {
+        res.status(502).json({
+          error: 'Formato inesperado retornado pela planilha Google.',
+        });
+        return;
+      }
+      quotesCache = { data: normalized, fetchedAt: Date.now() };
+      res.json({ quotes: normalized, cached: false });
+    } catch {
+      res.status(502).json({
+        error: 'Não foi possível buscar cotações da planilha agora.',
+      });
+    }
+  });
+
+  app.post('/api/cotacoes', express.json({ limit: '16kb' }), async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (req.get('x-requested-with') !== 'fetch' || !isSameOriginRequest(req)) {
+      res.status(403).json({ error: 'Requisição não autorizada.' });
+      return;
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const action = body.action;
+    if (action !== 'sync' && action !== 'add' && action !== 'delete') {
+      res.status(400).json({ error: 'Ação inválida.' });
+      return;
+    }
+
+    let cleanTicker: string | undefined;
+    if (action === 'add' || action === 'delete') {
+      const rawTicker =
+        typeof body.ticker === 'string' ? body.ticker.trim().toUpperCase() : '';
+      if (!/^[A-Z0-9.:-]{1,24}$/.test(rawTicker)) {
+        res.status(400).json({ error: 'Ticker inválido.' });
+        return;
+      }
+      cleanTicker = rawTicker;
+    }
+
+    const targetUrl = getAllowedQuotesUrl();
+    if (!targetUrl) {
+      res.status(503).json({ error: 'URL da planilha Google não configurada.' });
+      return;
+    }
+
+    try {
+      const response = await fetch(targetUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(
+          cleanTicker ? { action, ticker: cleanTicker } : { action },
+        ),
+        redirect: 'follow',
+        signal: AbortSignal.timeout(action === 'sync' ? 60_000 : 30_000),
+      });
+      const text = await response.text();
+      if (text.trim().startsWith('<')) {
+        res.status(502).json({
+          error:
+            'A planilha negou acesso. Verifique se a implantação do Apps Script está como "Qualquer pessoa".',
+        });
+        return;
+      }
+      const parsed: unknown = JSON.parse(text);
+      quotesCache = null;
+
+      const normalized = normalizeQuotesPayload(parsed);
+      if (normalized) {
+        quotesCache = { data: normalized, fetchedAt: Date.now() };
+        res.json({ ok: true, quotes: normalized });
+        return;
+      }
+
+      if (parsed && typeof parsed === 'object') {
+        const obj = parsed as Record<string, unknown>;
+        if (typeof obj.error === 'string') {
+          res.status(502).json({ error: obj.error });
+          return;
+        }
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      const isTimeout =
+        err instanceof Error &&
+        (err.name === 'TimeoutError' || err.name === 'AbortError');
+      res.status(isTimeout ? 504 : 502).json({
+        error: isTimeout
+          ? 'A planilha demorou mais que o esperado para recalcular. Clique em Atualizar em alguns segundos.'
+          : 'Não foi possível comunicar com a planilha Google agora.',
+      });
     }
   });
 

@@ -5,7 +5,6 @@ import {
   ArrowDown,
   CheckCircle2,
   Shield,
-  Undo2,
 } from 'lucide-react';
 import { Header } from './components/Header';
 import { HomeView } from './components/HomeView';
@@ -15,6 +14,10 @@ import { ResultPanel } from './components/ResultPanel';
 import { UpgradeTargetModal } from './components/UpgradeTargetModal';
 import { UpgradeTargetSummary } from './components/UpgradeTargetSummary';
 import { TrackerView } from './components/tracker/TrackerView';
+import { CocTrackerView } from './components/coc/CocTrackerView';
+import { JornadaView } from './components/jornada/JornadaView';
+import { InvestmentsView } from './components/investimentos/InvestmentsView';
+import { ToastNotice } from './components/ToastNotice';
 import { useAuth } from './hooks/useAuth';
 import { useCloudSync } from './hooks/useCloudSync';
 import { useLeadersSync } from './hooks/useLeadersSync';
@@ -69,7 +72,14 @@ function resolverTelaInicial(): AppScreen {
   }
   const params = new URLSearchParams(window.location.search);
   const tela = params.get('tela') || window.location.hash.replace(/^#/, '');
-  if (tela === 'tracker' || tela === 'calculadora' || tela === 'recrutamento') {
+  if (
+    tela === 'tracker' ||
+    tela === 'calculadora' ||
+    tela === 'recrutamento' ||
+    tela === 'coc' ||
+    tela === 'jornada' ||
+    tela === 'investimentos'
+  ) {
     return tela;
   }
   return 'home';
@@ -275,6 +285,11 @@ export default function App() {
     setTelaAtiva('home');
   };
 
+  const handleVoltarTracker = () => {
+    setModalAlvoAberto(false);
+    setTelaAtiva('tracker');
+  };
+
   return (
     <div className="min-h-dvh flex flex-col bg-white text-slate-900">
       {telaAtiva === 'home' && <HomeView onAbrirTela={setTelaAtiva} />}
@@ -284,10 +299,10 @@ export default function App() {
           <Header
             temDadosPreenchidos={temDadosPreenchidos}
             onLimparTudo={handleLimparTudo}
-            onVoltar={handleVoltarInicio}
+            onVoltar={handleVoltarTracker}
           />
 
-          <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-5 pb-24 sm:pt-6 lg:py-8">
+          <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-24 sm:pt-6 lg:py-8">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 lg:items-start">
               <div className="lg:col-span-7 space-y-4 sm:space-y-5">
                 <UpgradeTargetSummary
@@ -366,24 +381,11 @@ export default function App() {
           </div>
 
           {estadoDesfazer && (
-            <div
-              role="status"
-              className="fixed bottom-20 lg:bottom-5 left-4 right-4 sm:left-auto sm:right-6 sm:w-auto z-40"
-            >
-              <div className="bg-white border border-slate-300 rounded-xl px-4 py-2.5 shadow-lg shadow-slate-900/10 flex items-center justify-between gap-4">
-                <span className="text-sm font-medium text-slate-800">
-                  Todos os campos foram limpos.
-                </span>
-                <button
-                  type="button"
-                  onClick={handleDesfazerLimpeza}
-                  className="min-h-[44px] sm:min-h-[38px] px-3.5 py-1.5 rounded-lg text-sm font-semibold text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/40"
-                >
-                  <Undo2 className="w-4 h-4" aria-hidden="true" />
-                  <span>Desfazer</span>
-                </button>
-              </div>
-            </div>
+            <ToastNotice
+              message="Todos os campos foram limpos."
+              onUndo={handleDesfazerLimpeza}
+              className="bottom-20 lg:bottom-5"
+            />
           )}
 
           <UpgradeTargetModal
@@ -406,11 +408,30 @@ export default function App() {
         <LeadersView
           copiasPorLider={copiasPorLider}
           onChange={handleLideresChange}
-          onVoltar={handleVoltarInicio}
+          onVoltar={handleVoltarTracker}
         />
       )}
 
-      {telaAtiva === 'tracker' && <TrackerView onVoltar={handleVoltarInicio} />}
+      {telaAtiva === 'tracker' && (
+        <TrackerView
+          user={user}
+          onVoltar={handleVoltarInicio}
+          onAbrirCalculadora={() => setTelaAtiva('calculadora')}
+          onAbrirRecrutamento={() => setTelaAtiva('recrutamento')}
+        />
+      )}
+
+      {telaAtiva === 'coc' && (
+        <CocTrackerView user={user} onVoltar={handleVoltarInicio} />
+      )}
+
+      {telaAtiva === 'jornada' && (
+        <JornadaView user={user} onVoltar={handleVoltarInicio} />
+      )}
+
+      {telaAtiva === 'investimentos' && (
+        <InvestmentsView user={user} onVoltar={handleVoltarInicio} />
+      )}
     </div>
   );
 }

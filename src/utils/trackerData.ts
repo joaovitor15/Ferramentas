@@ -1,7 +1,12 @@
 import type {
+  ActiveUpgradeTimer,
+  ActiveUpgradesMap,
   HqUnlockStep,
   InstanceUpgradePlan,
   ItemGroupPlan,
+  MaxHqBucketSummary,
+  MaxHqProjection,
+  MaxHqQueueKey,
   SectionAggregateTotals,
   SeparatedResourceTotals,
   StaticCategoryKey,
@@ -15,7 +20,8 @@ import type {
   TrackerSectionKey,
 } from '../types/tracker';
 
-export const STATIC_DATA_URL = '/assets/aistudio/static_data_a4bbd13a.json';
+export const STATIC_DATA_URL =
+  '/assets/aistudio/static_data_atualizado_1019b966.json';
 export const HQ_ITEM_ID = 1000001;
 export const ARMORY_ITEM_ID = 1000007;
 
@@ -50,7 +56,6 @@ export const TRACKER_SECTIONS: readonly {
     labelPt: 'Canhoneira',
     columnHeader: 'Habilidade',
   },
-  { key: 'mines', labelPt: 'Minas', columnHeader: 'Mina' },
   { key: 'heroes', labelPt: 'Heróis', columnHeader: 'Herói' },
   { key: 'all', labelPt: 'Todos', columnHeader: 'Item' },
 ] as const;
@@ -165,6 +170,54 @@ export function formatBuildTimeSeconds(totalSec: number): string {
   return parts.length > 0 ? parts.join(' ') : `${seconds}s`;
 }
 
+export function getActiveUpgradeKey(
+  itemId: number,
+  instanceIndex: number,
+): string {
+  return `${itemId}:${instanceIndex}`;
+}
+
+/**
+ * Formata contagem regressiva em tempo real para melhorias ativas.
+ */
+export function formatCountdownSeconds(remainingSec: number): string {
+  if (!Number.isFinite(remainingSec) || remainingSec <= 0) {
+    return '0s';
+  }
+  const totalSeconds = Math.ceil(remainingSec);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  if (days > 0) {
+    const parts = [`${days}d`];
+    if (hours > 0) parts.push(`${hours}h`);
+    if (minutes > 0) parts.push(`${minutes}m`);
+    return parts.join(' ');
+  }
+  if (hours > 0) {
+    const parts = [`${hours}h`];
+    if (minutes > 0) parts.push(`${minutes}m`);
+    if (hours < 2 && seconds > 0) parts.push(`${seconds}s`);
+    return parts.join(' ');
+  }
+  if (minutes > 0) {
+    return `${minutes}m ${seconds}s`;
+  }
+  return `${seconds}s`;
+}
+
+export function getUpgradeProgressPercent(
+  timer: ActiveUpgradeTimer,
+  nowMs: number,
+): number {
+  const totalMs = Math.max(1000, timer.totalDurationSeconds * 1000);
+  const remainingMs = Math.max(0, timer.endsAt - nowMs);
+  const elapsedMs = Math.max(0, totalMs - remainingMs);
+  return Math.max(0, Math.min(100, Math.round((elapsedMs / totalMs) * 100)));
+}
+
 export async function loadStaticData(): Promise<StaticDataFile> {
   const response = await fetch(STATIC_DATA_URL, { cache: 'no-store' });
   if (!response.ok) {
@@ -209,6 +262,9 @@ function resolveSection(
       default:
         return 'support';
     }
+  }
+  if (category === 'mines') {
+    return 'troops';
   }
   return category;
 }
@@ -263,6 +319,9 @@ export function buildTrackerCatalog(data: StaticDataFile): TrackerCatalogItem[] 
 
       const resolvedMinLevel = Number.isFinite(minLevel) ? minLevel : 0;
       const isNonHqBuilding = cat.key === 'buildings' && item._id !== HQ_ITEM_ID;
+      const unlockHq =
+        item.unlock_hq ??
+        (cat.key !== 'buildings' ? item.levels[0]?.required_hq : undefined);
 
       catalog.push({
         id: item._id,
@@ -271,6 +330,7 @@ export function buildTrackerCatalog(data: StaticDataFile): TrackerCatalogItem[] 
         type: item.type,
         category: cat.key,
         section: resolveSection(cat.key, item.type),
+        subSection: cat.key === 'mines' ? 'Minas' : undefined,
         upgradeBuildingId: item.upgrade_building,
         upgradeBuildingName:
           item.upgrade_building !== undefined
@@ -281,11 +341,12 @@ export function buildTrackerCatalog(data: StaticDataFile): TrackerCatalogItem[] 
         initialLevel: isNonHqBuilding ? 0 : resolvedMinLevel,
         maxLevel,
         costKeys: RESOURCE_ORDER.filter((k) => costKeySet.has(k)),
-        requirementField: hasReqHq
-          ? 'required_hq'
-          : hasReqArmory
-            ? 'required_armory'
+        requirementField: hasReqArmory
+          ? 'required_armory'
+          : hasReqHq
+            ? 'required_hq'
             : null,
+        unlockHq,
         hqUnlockSteps,
         totalUnlockedAcrossHq,
         usesMultipleInstances: isNonHqBuilding,
@@ -401,6 +462,8 @@ export function computeItemGroupPlan(
   hqLevel: number,
   maxArmoryForHq: number,
   currentArmoryLevel: number,
+  activeUpgrades: ActiveUpgradesMap = {},
+  nowMs: number = Date.now(),
 ): ItemGroupPlan {
   const stored = getStoredItemProgress(progressMap, item.id);
 
@@ -408,6 +471,17 @@ export function computeItemGroupPlan(
   if (item.id === HQ_ITEM_ID) {
     const currentLevel = Math.max(1, Math.min(item.maxLevel, hqLevel));
     const maxAllowedLevel = item.maxLevel;
+    const rawActive = activeUpgrades[getActiveUpgradeKey(item.id, 0)] ?? null;
+    const activeUpgrade =
+      rawActive &&
+      rawActive.targetLevel === currentLevel + 1 &&
+      rawActive.targetLevel <= maxAllowedLevel
+        ? rawActive
+        : null;
+    const activeRemainingSeconds = activeUpgrade
+      ? Math.max(0, Math.ceil((activeUpgrade.endsAt - nowMs) / 1000))
+      : 0;
+
     const customTargetLevel =
       stored.customTargetLevel !== null &&
       stored.customTargetLevel > currentLevel &&
@@ -416,8 +490,11 @@ export function computeItemGroupPlan(
         : null;
     const effectiveTargetLevel =
       customTargetLevel ?? Math.min(item.maxLevel, currentLevel + 1);
+    const minFutureLevel = activeUpgrade
+      ? activeUpgrade.targetLevel
+      : currentLevel;
     const remainingLevels = item.levels.filter(
-      (lv) => lv.level > currentLevel && lv.level <= effectiveTargetLevel,
+      (lv) => lv.level > minFutureLevel && lv.level <= effectiveTargetLevel,
     );
     const resourceTotals: SeparatedResourceTotals = {};
     let totalBuildTimeSeconds = 0;
@@ -436,6 +513,8 @@ export function computeItemGroupPlan(
       remainingCount: remainingLevels.length,
       armoryBlockedCount: 0,
       nextBlockedArmoryRequired: null,
+      activeUpgrade,
+      activeRemainingSeconds,
       resourceTotals,
       totalBuildTimeSeconds,
     };
@@ -454,12 +533,14 @@ export function computeItemGroupPlan(
       effectiveTargetLevel,
       instances: [inst],
       totalRemainingUpgrades: inst.remainingCount,
+      activeUpgradeCount: activeUpgrade ? 1 : 0,
+      activeRemainingSeconds,
       armoryBlockedCount: 0,
       totalCompletedLevels: currentLevel,
       totalTargetLevels: maxAllowedLevel,
       resourceTotals,
       totalBuildTimeSeconds,
-      isFullyMaxedForCap: currentLevel >= maxAllowedLevel,
+      isFullyMaxedForCap: currentLevel >= maxAllowedLevel && !activeUpgrade,
     };
   }
 
@@ -481,39 +562,52 @@ export function computeItemGroupPlan(
     maxAllowedLevel = unlocked ? getMaxLevelForHq(item, hqLevel) : 0;
     upgradableMaxLevel = maxAllowedLevel;
   } else if (item.category === 'heroes') {
-    unlockHqRequired = item.levels[0]?.required_hq ?? 1;
-    maxAllowedLevel = getMaxLevelForHq(item, hqLevel);
+    unlockHqRequired = item.unlockHq ?? item.levels[0]?.required_hq ?? 1;
+    maxAllowedLevel =
+      hqLevel >= unlockHqRequired ? getMaxLevelForHq(item, hqLevel) : 0;
     upgradableMaxLevel = maxAllowedLevel;
     unlocked = maxAllowedLevel > 0;
     instanceCount = unlocked ? 1 : 0;
   } else if (item.category === 'mines') {
     usesArmoryCap = true;
     const qty = getUnlockedQuantityAtHq(item, hqLevel) ?? 0;
-    unlockHqRequired = item.hqUnlockSteps[0]?.hqLevel ?? null;
+    unlockHqRequired =
+      item.unlockHq ??
+      item.levels[0]?.required_hq ??
+      item.hqUnlockSteps[0]?.hqLevel ??
+      1;
+    unlockArmoryRequired = item.levels[0]?.required_armory ?? 0;
     unlockedMineQuantity = qty;
-    unlocked = qty > 0;
-    maxAllowedLevel = unlocked
+    const meetsHqUnlock = hqLevel >= unlockHqRequired;
+    maxAllowedLevel = meetsHqUnlock
       ? getMaxLevelForArmory(item, maxArmoryForHq)
       : 0;
-    upgradableMaxLevel = unlocked
+    upgradableMaxLevel = meetsHqUnlock
       ? Math.min(
           maxAllowedLevel,
           getMaxLevelForArmory(item, currentArmoryLevel),
         )
       : 0;
+    unlocked = meetsHqUnlock && maxAllowedLevel > 0;
     instanceCount = unlocked ? 1 : 0;
   } else {
-    // troops e gunboat_abilities: o QG libera até o Armory máximo do QG;
-    // o Armory atual libera upgrades até required_armory <= currentArmoryLevel,
-    // e o restante até o teto do QG aparece bloqueado em vermelho.
+    // troops e gunboat_abilities: o QG define desbloqueio (unlock_hq / levels[0].required_hq)
+    // e teto máximo pelo Armory máximo do QG; o Armory atual libera upgrades até
+    // required_armory <= currentArmoryLevel e destaca o restante em vermelho.
     usesArmoryCap = true;
+    unlockHqRequired = item.unlockHq ?? item.levels[0]?.required_hq ?? 1;
     unlockArmoryRequired = item.levels[0]?.required_armory ?? 0;
-    maxAllowedLevel = getMaxLevelForArmory(item, maxArmoryForHq);
-    upgradableMaxLevel = Math.min(
-      maxAllowedLevel,
-      getMaxLevelForArmory(item, currentArmoryLevel),
-    );
-    unlocked = maxAllowedLevel > 0;
+    const meetsHqUnlock = hqLevel >= unlockHqRequired;
+    maxAllowedLevel = meetsHqUnlock
+      ? getMaxLevelForArmory(item, maxArmoryForHq)
+      : 0;
+    upgradableMaxLevel = meetsHqUnlock
+      ? Math.min(
+          maxAllowedLevel,
+          getMaxLevelForArmory(item, currentArmoryLevel),
+        )
+      : 0;
+    unlocked = meetsHqUnlock && maxAllowedLevel > 0;
     instanceCount = unlocked ? 1 : 0;
   }
 
@@ -535,6 +629,8 @@ export function computeItemGroupPlan(
   const groupResourceTotals: SeparatedResourceTotals = {};
   let groupTotalBuildTimeSeconds = 0;
   let totalRemainingUpgrades = 0;
+  let groupActiveUpgradeCount = 0;
+  let groupActiveRemainingSeconds = 0;
   let groupArmoryBlockedCount = 0;
   let totalCompletedLevels = 0;
   let totalTargetLevels = 0;
@@ -548,9 +644,24 @@ export function computeItemGroupPlan(
     );
     const instTarget = Math.max(currentLevel, effectiveTargetLevel);
 
+    const rawActive =
+      activeUpgrades[getActiveUpgradeKey(item.id, idx)] ?? null;
+    const activeUpgrade =
+      rawActive &&
+      rawActive.targetLevel === currentLevel + 1 &&
+      rawActive.targetLevel <= upgradableMaxLevel
+        ? rawActive
+        : null;
+    const activeRemainingSeconds = activeUpgrade
+      ? Math.max(0, Math.ceil((activeUpgrade.endsAt - nowMs) / 1000))
+      : 0;
+    const minFutureLevel = activeUpgrade
+      ? activeUpgrade.targetLevel
+      : currentLevel;
+
     // Garante filtragem nível a nível contra o requisito de QG (ou Armory máximo do QG)
     const remainingLevels: StaticLevelData[] = item.levels.filter((lv) => {
-      if (lv.level <= currentLevel || lv.level > instTarget) return false;
+      if (lv.level <= minFutureLevel || lv.level > instTarget) return false;
       if (usesArmoryCap) {
         return (
           lv.required_armory !== undefined &&
@@ -583,6 +694,10 @@ export function computeItemGroupPlan(
     addSeparatedCosts(groupResourceTotals, instResources);
     groupTotalBuildTimeSeconds += instBuildTime;
     totalRemainingUpgrades += remainingLevels.length;
+    if (activeUpgrade) {
+      groupActiveUpgradeCount += 1;
+      groupActiveRemainingSeconds += activeRemainingSeconds;
+    }
     groupArmoryBlockedCount += instArmoryBlocked;
     totalCompletedLevels += currentLevel;
     totalTargetLevels += instTarget;
@@ -598,6 +713,8 @@ export function computeItemGroupPlan(
       remainingCount: remainingLevels.length,
       armoryBlockedCount: instArmoryBlocked,
       nextBlockedArmoryRequired,
+      activeUpgrade,
+      activeRemainingSeconds,
       resourceTotals: instResources,
       totalBuildTimeSeconds: instBuildTime,
     });
@@ -617,12 +734,15 @@ export function computeItemGroupPlan(
     effectiveTargetLevel,
     instances,
     totalRemainingUpgrades,
+    activeUpgradeCount: groupActiveUpgradeCount,
+    activeRemainingSeconds: groupActiveRemainingSeconds,
     armoryBlockedCount: groupArmoryBlockedCount,
     totalCompletedLevels,
     totalTargetLevels,
     resourceTotals: groupResourceTotals,
     totalBuildTimeSeconds: groupTotalBuildTimeSeconds,
-    isFullyMaxedForCap: unlocked && totalRemainingUpgrades === 0,
+    isFullyMaxedForCap:
+      unlocked && totalRemainingUpgrades === 0 && groupActiveUpgradeCount === 0,
   };
 }
 
@@ -631,6 +751,8 @@ export function computeSectionTotals(
 ): SectionAggregateTotals {
   const resourceTotals: SeparatedResourceTotals = {};
   let totalRemainingUpgrades = 0;
+  let activeUpgradeCount = 0;
+  let activeRemainingSeconds = 0;
   let armoryBlockedCount = 0;
   let totalCompletedLevels = 0;
   let totalTargetLevels = 0;
@@ -640,6 +762,8 @@ export function computeSectionTotals(
     if (!group.unlocked || group.item.id === HQ_ITEM_ID) continue;
     addSeparatedCosts(resourceTotals, group.resourceTotals);
     totalRemainingUpgrades += group.totalRemainingUpgrades;
+    activeUpgradeCount += group.activeUpgradeCount;
+    activeRemainingSeconds += group.activeRemainingSeconds;
     armoryBlockedCount += group.armoryBlockedCount;
     totalCompletedLevels += group.totalCompletedLevels;
     totalTargetLevels += group.totalTargetLevels;
@@ -649,6 +773,8 @@ export function computeSectionTotals(
   return {
     groups,
     totalRemainingUpgrades,
+    activeUpgradeCount,
+    activeRemainingSeconds,
     armoryBlockedCount,
     totalCompletedLevels,
     totalTargetLevels,
@@ -682,3 +808,282 @@ export function getSectionMeta(section: TrackerSectionKey) {
     TRACKER_SECTIONS.find((s) => s.key === section) ?? TRACKER_SECTIONS[0]
   );
 }
+
+function createEmptyBucket(
+  key: string,
+  labelPt: string,
+  subtitlePt?: string,
+): MaxHqBucketSummary {
+  return {
+    key,
+    labelPt,
+    subtitlePt,
+    totalUpgrades: 0,
+    completedUpgrades: 0,
+    remainingUpgrades: 0,
+    activeUpgradesCount: 0,
+    totalTimeSeconds: 0,
+    completedTimeSeconds: 0,
+    remainingTimeSeconds: 0,
+    timePct: 0,
+    levelsPct: 0,
+    resourceTotals: {},
+  };
+}
+
+function finalizeBucketPercentages(bucket: MaxHqBucketSummary): void {
+  bucket.timePct =
+    bucket.totalTimeSeconds > 0
+      ? Math.max(
+          0,
+          Math.min(
+            100,
+            (bucket.completedTimeSeconds / bucket.totalTimeSeconds) * 100,
+          ),
+        )
+      : bucket.totalUpgrades > 0
+        ? Math.max(
+            0,
+            Math.min(100, (bucket.completedUpgrades / bucket.totalUpgrades) * 100),
+          )
+        : 100;
+  bucket.levelsPct =
+    bucket.totalUpgrades > 0
+      ? Math.max(
+          0,
+          Math.min(100, (bucket.completedUpgrades / bucket.totalUpgrades) * 100),
+        )
+      : 100;
+}
+
+function accumulateIntoBucket(
+  target: MaxHqBucketSummary,
+  delta: {
+    totalUpgrades: number;
+    completedUpgrades: number;
+    remainingUpgrades: number;
+    activeUpgradesCount: number;
+    totalTimeSeconds: number;
+    completedTimeSeconds: number;
+    remainingTimeSeconds: number;
+    resourceTotals: SeparatedResourceTotals;
+  },
+): void {
+  target.totalUpgrades += delta.totalUpgrades;
+  target.completedUpgrades += delta.completedUpgrades;
+  target.remainingUpgrades += delta.remainingUpgrades;
+  target.activeUpgradesCount += delta.activeUpgradesCount;
+  target.totalTimeSeconds += delta.totalTimeSeconds;
+  target.completedTimeSeconds += delta.completedTimeSeconds;
+  target.remainingTimeSeconds += delta.remainingTimeSeconds;
+  addSeparatedCosts(target.resourceTotals, delta.resourceTotals);
+}
+
+/**
+ * Calcula a projeção completa até 100% do QG máximo (QG 29) sem alterar o QG atual do usuário,
+ * separando as 3 filas paralelas do Boom Beach (Construções + QG, Arsenal, Heróis) e por categoria.
+ */
+export function computeMaxHqProjection(
+  catalog: TrackerCatalogItem[],
+  progressMap: TrackerProgressMap,
+  currentHqLevel: number,
+  activeUpgrades: ActiveUpgradesMap = {},
+  nowMs: number = Date.now(),
+): MaxHqProjection {
+  const hqItem = catalog.find((item) => item.id === HQ_ITEM_ID);
+  const maxHqLevel = hqItem?.maxLevel ?? 29;
+  const maxArmoryAtMaxHq = getMaxArmoryForHq(catalog, maxHqLevel);
+
+  const overall = createEmptyBucket('overall', `Total até QG ${maxHqLevel}`);
+  const queues: Record<MaxHqQueueKey, MaxHqBucketSummary> = {
+    buildings: createEmptyBucket(
+      'buildings',
+      'Construções + QG',
+      'Fila do Construtor',
+    ),
+    armory: createEmptyBucket(
+      'armory',
+      'Arsenal',
+      'Tropas, Canhoneira e Minas',
+    ),
+    heroes: createEmptyBucket('heroes', 'Heróis', 'Fila dos Heróis'),
+  };
+
+  const categoryMap: Record<string, MaxHqBucketSummary> = {
+    headquarters: createEmptyBucket('headquarters', 'Quartel-General'),
+    defense: createEmptyBucket('defense', 'Defesas'),
+    army: createEmptyBucket('army', 'Exército'),
+    resource: createEmptyBucket('resource', 'Recursos'),
+    support: createEmptyBucket('support', 'Suporte'),
+    troops: createEmptyBucket('troops', 'Tropas e Minas'),
+    gunboat_abilities: createEmptyBucket('gunboat_abilities', 'Canhoneira'),
+    heroes: createEmptyBucket('heroes', 'Heróis'),
+  };
+
+  for (const item of catalog) {
+    if (item.id === HQ_ITEM_ID) {
+      const clampedHq = Math.max(1, Math.min(maxHqLevel, currentHqLevel));
+      const rawActive = activeUpgrades[getActiveUpgradeKey(item.id, 0)] ?? null;
+      const activeHq =
+        rawActive &&
+        rawActive.targetLevel === clampedHq + 1 &&
+        rawActive.targetLevel <= maxHqLevel
+          ? rawActive
+          : null;
+      const activeRemSec = activeHq
+        ? Math.max(0, Math.ceil((activeHq.endsAt - nowMs) / 1000))
+        : 0;
+      const activeElapsedSec = activeHq
+        ? Math.max(0, activeHq.totalDurationSeconds - activeRemSec)
+        : 0;
+
+      let totalUpgrades = 0;
+      let completedUpgrades = 0;
+      let remainingUpgrades = 0;
+      let totalTimeSeconds = 0;
+      let completedTimeSeconds = 0;
+      let remainingTimeSeconds = 0;
+      const resourceTotals: SeparatedResourceTotals = {};
+
+      for (const lv of item.levels) {
+        if (lv.level <= 1 || lv.level > maxHqLevel) continue;
+        totalUpgrades += 1;
+        totalTimeSeconds += lv.build_time;
+        if (lv.level <= clampedHq) {
+          completedUpgrades += 1;
+          completedTimeSeconds += lv.build_time;
+        } else if (activeHq && lv.level === activeHq.targetLevel) {
+          completedTimeSeconds += activeElapsedSec;
+          remainingTimeSeconds += activeRemSec;
+        } else {
+          remainingUpgrades += 1;
+          remainingTimeSeconds += lv.build_time;
+          addSeparatedCosts(resourceTotals, lv.build_cost);
+        }
+      }
+
+      const delta = {
+        totalUpgrades,
+        completedUpgrades,
+        remainingUpgrades,
+        activeUpgradesCount: activeHq ? 1 : 0,
+        totalTimeSeconds,
+        completedTimeSeconds,
+        remainingTimeSeconds,
+        resourceTotals,
+      };
+      accumulateIntoBucket(overall, delta);
+      accumulateIntoBucket(queues.buildings, delta);
+      accumulateIntoBucket(categoryMap.headquarters, delta);
+      continue;
+    }
+
+    const plan = computeItemGroupPlan(
+      item,
+      progressMap,
+      maxHqLevel,
+      maxArmoryAtMaxHq,
+      maxArmoryAtMaxHq,
+      activeUpgrades,
+      nowMs,
+    );
+    if (!plan.unlocked) continue;
+
+    const queueKey: MaxHqQueueKey =
+      item.category === 'buildings'
+        ? 'buildings'
+        : item.category === 'heroes'
+          ? 'heroes'
+          : 'armory';
+
+    const relevantLevels = item.levels.filter(
+      (lv) => lv.level > item.initialLevel && lv.level <= plan.maxAllowedLevel,
+    );
+
+    let totalUpgrades = 0;
+    let completedUpgrades = 0;
+    let remainingUpgrades = 0;
+    let activeUpgradesCount = 0;
+    let totalTimeSeconds = 0;
+    let completedTimeSeconds = 0;
+    let remainingTimeSeconds = 0;
+    const resourceTotals: SeparatedResourceTotals = {};
+
+    for (const inst of plan.instances) {
+      if (inst.activeUpgrade) {
+        activeUpgradesCount += 1;
+      }
+      const activeElapsedSec = inst.activeUpgrade
+        ? Math.max(
+            0,
+            inst.activeUpgrade.totalDurationSeconds - inst.activeRemainingSeconds,
+          )
+        : 0;
+
+      for (const lv of relevantLevels) {
+        totalUpgrades += 1;
+        totalTimeSeconds += lv.build_time;
+
+        if (lv.level <= inst.currentLevel) {
+          completedUpgrades += 1;
+          completedTimeSeconds += lv.build_time;
+        } else if (
+          inst.activeUpgrade &&
+          lv.level === inst.activeUpgrade.targetLevel
+        ) {
+          completedTimeSeconds += activeElapsedSec;
+          remainingTimeSeconds += inst.activeRemainingSeconds;
+        } else {
+          remainingUpgrades += 1;
+          remainingTimeSeconds += lv.build_time;
+          addSeparatedCosts(resourceTotals, lv.build_cost);
+        }
+      }
+    }
+
+    const delta = {
+      totalUpgrades,
+      completedUpgrades,
+      remainingUpgrades,
+      activeUpgradesCount,
+      totalTimeSeconds,
+      completedTimeSeconds,
+      remainingTimeSeconds,
+      resourceTotals,
+    };
+
+    accumulateIntoBucket(overall, delta);
+    accumulateIntoBucket(queues[queueKey], delta);
+    const catBucket = categoryMap[item.section];
+    if (catBucket) {
+      accumulateIntoBucket(catBucket, delta);
+    }
+  }
+
+  finalizeBucketPercentages(overall);
+  finalizeBucketPercentages(queues.buildings);
+  finalizeBucketPercentages(queues.armory);
+  finalizeBucketPercentages(queues.heroes);
+
+  const categories = [
+    categoryMap.headquarters,
+    categoryMap.defense,
+    categoryMap.army,
+    categoryMap.resource,
+    categoryMap.support,
+    categoryMap.troops,
+    categoryMap.gunboat_abilities,
+    categoryMap.heroes,
+  ];
+  for (const cat of categories) {
+    finalizeBucketPercentages(cat);
+  }
+
+  return {
+    maxHqLevel,
+    overall,
+    queues,
+    categories,
+  };
+}
+

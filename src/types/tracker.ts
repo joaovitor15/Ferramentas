@@ -14,7 +14,6 @@ export type TrackerSectionKey =
   | 'support'
   | 'troops'
   | 'gunboat_abilities'
-  | 'mines'
   | 'heroes'
   | 'all';
 
@@ -48,6 +47,7 @@ export interface StaticItemData {
   name: string;
   type: string;
   upgrade_building?: number;
+  unlock_hq?: number;
   levels: StaticLevelData[];
 }
 
@@ -71,6 +71,8 @@ export interface TrackerCatalogItem {
   type: string;
   category: StaticCategoryKey;
   section: Exclude<TrackerSectionKey, 'all'>;
+  /** Subtipo exibido em seção própria dentro de uma aba (ex.: Minas dentro de Tropas). */
+  subSection?: string;
   upgradeBuildingId?: number;
   upgradeBuildingName?: string;
   levels: StaticLevelData[];
@@ -80,6 +82,7 @@ export interface TrackerCatalogItem {
   maxLevel: number;
   costKeys: StaticResourceKey[];
   requirementField: 'required_hq' | 'required_armory' | null;
+  unlockHq?: number;
   hqUnlockSteps: HqUnlockStep[];
   totalUnlockedAcrossHq: number;
   /** true apenas para construções (exceto QG) que têm múltiplas cópias desbloqueadas no QG */
@@ -94,6 +97,17 @@ export interface TrackerItemProgress {
 }
 
 export type TrackerProgressMap = Record<string, TrackerItemProgress>;
+
+export interface ActiveUpgradeTimer {
+  itemId: number;
+  instanceIndex: number;
+  targetLevel: number;
+  startedAt: number;
+  endsAt: number;
+  totalDurationSeconds: number;
+}
+
+export type ActiveUpgradesMap = Record<string, ActiveUpgradeTimer>;
 
 export interface SeparatedResourceTotals {
   wood?: number;
@@ -118,6 +132,8 @@ export interface InstanceUpgradePlan {
   armoryBlockedCount: number;
   /** Nível de Armory exigido pelo próximo upgrade bloqueado, quando atingiu o teto do Armory atual. */
   nextBlockedArmoryRequired: number | null;
+  activeUpgrade: ActiveUpgradeTimer | null;
+  activeRemainingSeconds: number;
   resourceTotals: SeparatedResourceTotals;
   totalBuildTimeSeconds: number;
 }
@@ -139,6 +155,8 @@ export interface ItemGroupPlan {
   effectiveTargetLevel: number;
   instances: InstanceUpgradePlan[];
   totalRemainingUpgrades: number;
+  activeUpgradeCount: number;
+  activeRemainingSeconds: number;
   armoryBlockedCount: number;
   totalCompletedLevels: number;
   totalTargetLevels: number;
@@ -150,6 +168,8 @@ export interface ItemGroupPlan {
 export interface SectionAggregateTotals {
   groups: ItemGroupPlan[];
   totalRemainingUpgrades: number;
+  activeUpgradeCount: number;
+  activeRemainingSeconds: number;
   armoryBlockedCount: number;
   totalCompletedLevels: number;
   totalTargetLevels: number;
@@ -165,6 +185,7 @@ export interface TrackerExportPayload {
   hqLevel: number;
   armoryCapMode: ArmoryCapMode;
   progress: TrackerProgressMap;
+  activeUpgrades?: ActiveUpgradesMap;
 }
 
 export interface TrackerImportResult {
@@ -172,9 +193,36 @@ export interface TrackerImportResult {
   hqLevel?: number;
   armoryCapMode?: ArmoryCapMode;
   progress?: TrackerProgressMap;
+  activeUpgrades?: ActiveUpgradesMap;
   importedCount: number;
   activeItemsCount: number;
   ignoredUnknownIds: string[];
   clampedCount: number;
   error?: string;
 }
+
+export type MaxHqQueueKey = 'buildings' | 'armory' | 'heroes';
+
+export interface MaxHqBucketSummary {
+  key: string;
+  labelPt: string;
+  subtitlePt?: string;
+  totalUpgrades: number;
+  completedUpgrades: number;
+  remainingUpgrades: number;
+  activeUpgradesCount: number;
+  totalTimeSeconds: number;
+  completedTimeSeconds: number;
+  remainingTimeSeconds: number;
+  timePct: number;
+  levelsPct: number;
+  resourceTotals: SeparatedResourceTotals;
+}
+
+export interface MaxHqProjection {
+  maxHqLevel: number;
+  overall: MaxHqBucketSummary;
+  queues: Record<MaxHqQueueKey, MaxHqBucketSummary>;
+  categories: MaxHqBucketSummary[];
+}
+

@@ -1,11 +1,12 @@
 import type {
+  ActiveUpgradesMap,
   ArmoryCapMode,
   TrackerCatalogItem,
   TrackerExportPayload,
   TrackerImportResult,
   TrackerProgressMap,
 } from '../types/tracker';
-import { HQ_ITEM_ID } from './trackerData';
+import { HQ_ITEM_ID, getActiveUpgradeKey } from './trackerData';
 
 const TRACKER_STORAGE_KEY = 'boom-beach-static-tracker-state-v2';
 const LEGACY_V1_STORAGE_KEY = 'boom-beach-static-tracker-progress-v1';
@@ -14,6 +15,7 @@ export interface SavedTrackerState {
   hqLevel: number;
   armoryCapMode: ArmoryCapMode;
   progress: TrackerProgressMap;
+  activeUpgrades: ActiveUpgradesMap;
 }
 
 function buildCatalogLookup(
@@ -138,6 +140,58 @@ export function sanitizeProgressMap(
   };
 }
 
+export function sanitizeActiveUpgradesMap(
+  raw: unknown,
+  catalog: TrackerCatalogItem[],
+): ActiveUpgradesMap {
+  const lookup = buildCatalogLookup(catalog);
+  const result: ActiveUpgradesMap = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return result;
+  }
+
+  for (const val of Object.values(raw as Record<string, unknown>)) {
+    if (!val || typeof val !== 'object' || Array.isArray(val)) continue;
+    const entry = val as Record<string, unknown>;
+    const itemId = typeof entry.itemId === 'number' ? entry.itemId : NaN;
+    const catalogItem = lookup.get(String(itemId));
+    if (!catalogItem) continue;
+
+    const maxInstances = catalogItem.usesMultipleInstances
+      ? Math.max(1, catalogItem.totalUnlockedAcrossHq)
+      : 1;
+    const instanceIndex =
+      typeof entry.instanceIndex === 'number'
+        ? clampInteger(entry.instanceIndex, 0, maxInstances - 1)
+        : 0;
+    const targetLevel =
+      typeof entry.targetLevel === 'number'
+        ? clampInteger(entry.targetLevel, 1, catalogItem.maxLevel)
+        : 0;
+    const levelData = catalogItem.levels.find((lv) => lv.level === targetLevel);
+    if (!levelData || levelData.build_time <= 0) continue;
+
+    const endsAt = typeof entry.endsAt === 'number' ? entry.endsAt : NaN;
+    const startedAt =
+      typeof entry.startedAt === 'number'
+        ? entry.startedAt
+        : endsAt - levelData.build_time * 1000;
+    if (!Number.isFinite(endsAt) || !Number.isFinite(startedAt)) continue;
+
+    const key = getActiveUpgradeKey(itemId, instanceIndex);
+    result[key] = {
+      itemId,
+      instanceIndex,
+      targetLevel,
+      startedAt,
+      endsAt,
+      totalDurationSeconds: levelData.build_time,
+    };
+  }
+
+  return result;
+}
+
 export function loadSavedTrackerState(
   catalog: TrackerCatalogItem[],
 ): SavedTrackerState {
@@ -147,6 +201,7 @@ export function loadSavedTrackerState(
     hqLevel: 1,
     armoryCapMode: 'hq_max_armory',
     progress: {},
+    activeUpgrades: {},
   };
 
   if (typeof window === 'undefined') {
@@ -158,6 +213,10 @@ export function loadSavedTrackerState(
     if (rawV2) {
       const parsed = JSON.parse(rawV2) as Record<string, unknown>;
       const sanitized = sanitizeProgressMap(parsed.progress, catalog);
+      const activeUpgrades = sanitizeActiveUpgradesMap(
+        parsed.activeUpgrades,
+        catalog,
+      );
       const rawHq =
         typeof parsed.hqLevel === 'number'
           ? parsed.hqLevel
@@ -171,6 +230,7 @@ export function loadSavedTrackerState(
         hqLevel: clampInteger(rawHq, 1, hqMax),
         armoryCapMode,
         progress: sanitized.progress,
+        activeUpgrades,
       };
     }
 
@@ -183,6 +243,7 @@ export function loadSavedTrackerState(
         hqLevel: clampInteger(sanitized.extractedHqLevel ?? 1, 1, hqMax),
         armoryCapMode: 'hq_max_armory',
         progress: sanitized.progress,
+        activeUpgrades: {},
       };
     }
 
@@ -227,6 +288,7 @@ export function createExportPayload(
     hqLevel: state.hqLevel,
     armoryCapMode: state.armoryCapMode,
     progress: state.progress,
+    activeUpgrades: state.activeUpgrades,
   };
 }
 
@@ -328,11 +390,14 @@ export function parseImportedProgressJson(
   const armoryCapMode: ArmoryCapMode =
     obj.armoryCapMode === 'current_armory' ? 'current_armory' : 'hq_max_armory';
 
+  const activeUpgrades = sanitizeActiveUpgradesMap(obj.activeUpgrades, catalog);
+
   return {
     ok: true,
     hqLevel,
     armoryCapMode,
     progress: result.progress,
+    activeUpgrades,
     importedCount: result.importedCount,
     activeItemsCount: result.activeItemsCount,
     ignoredUnknownIds: result.ignoredUnknownIds,

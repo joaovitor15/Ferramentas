@@ -56,17 +56,17 @@ export function TrackerLimitationsPanel({
                   <td className="py-2.5 px-3 font-mono text-xs text-slate-700">
                     {cat.key === 'buildings' || cat.key === 'heroes'
                       ? 'required_hq'
-                      : 'required_armory'}
+                      : 'required_armory (nv. 1: required_hq)'}
                   </td>
                   <td className="py-2.5 px-3 text-xs text-slate-600">
                     {cat.key === 'buildings' &&
                       'Headquarters (_id 1000001) possui unlocks por nível'}
                     {cat.key === 'heroes' &&
-                      'upgrade_building (1000007); Sgt. Brick também tem campo id'}
+                      'unlock_hq e upgrade_building (1000007)'}
                     {(cat.key === 'troops' ||
                       cat.key === 'gunboat_abilities' ||
                       cat.key === 'mines') &&
-                      'upgrade_building (1000007)'}
+                      'unlock_hq e upgrade_building (1000007)'}
                   </td>
                 </tr>
               ))}
@@ -95,15 +95,15 @@ export function TrackerLimitationsPanel({
           </li>
           <li>
             <strong className="text-slate-900">
-              Regra combinada de QG (<span className="font-mono">required_hq</span>) e Arsenal (<span className="font-mono">required_armory</span>):
+              Regra combinada de QG (<span className="font-mono">unlock_hq</span> / <span className="font-mono">required_hq</span>) e Arsenal (<span className="font-mono">required_armory</span>):
             </strong>{' '}
-            o QG define o teto máximo disponível de cada item (incluindo o Armory máximo permitido naquele QG). Para Tropas, Canhoneira e Minas, o nível atual do Armory libera os upgrades cujo <span className="font-mono">required_armory</span> é atendido e destaca em <strong className="text-rose-700">vermelho</strong> os níveis restantes dentro do teto do QG que ainda dependem de subir o Armory. Heróis seguem exclusivamente <span className="font-mono">required_hq</span>.
+            o QG define quais itens já estão desbloqueados e o teto máximo disponível de cada item (incluindo o Armory máximo permitido naquele QG). Para Tropas, Canhoneira e Minas, o nível atual do Armory libera os upgrades cujo <span className="font-mono">required_armory</span> é atendido e destaca em <strong className="text-rose-700">vermelho</strong> os níveis restantes dentro do teto do QG que ainda dependem de subir o Armory. Heróis seguem exclusivamente <span className="font-mono">unlock_hq</span> / <span className="font-mono">required_hq</span>.
           </li>
           <li>
             <strong className="text-slate-900">
-              Desbloqueio por QG ausente para Tropas e Canhoneira no arquivo:
+              Divergência de QG de desbloqueio em Minas dentro do próprio arquivo:
             </strong>{' '}
-            <span className="font-mono">static_data.json</span> registra desbloqueios por QG para construções e minas (via <span className="font-mono">Headquarters.levels[].unlocks</span>) e para heróis (via <span className="font-mono">required_hq</span>), mas não traz <span className="font-mono">required_hq</span> nem <span className="font-mono">unlocks</span> para <span className="font-mono">troops</span> e <span className="font-mono">gunboat_abilities</span> (cujo nível 1 aparece com <span className="font-mono">required_armory: 0</span>, exceto <span className="font-mono">Rocket Choppa</span> com <span className="font-mono">required_armory: 1</span>). O tracker não inventa o QG de desbloqueio desses itens e aplica apenas os requisitos de <span className="font-mono">required_armory</span> existentes no arquivo.
+            o tracker usa <span className="font-mono">unlock_hq</span> (igual a <span className="font-mono">levels[0].required_hq</span>) para desbloquear <span className="font-mono">Boom Mine</span> (QG 12) e <span className="font-mono">Shock Mine</span> (QG 17), enquanto <span className="font-mono">Headquarters.levels[].unlocks</span> lista a primeira quantidade de <span className="font-mono">Boom Mine</span> no QG 10 e de <span className="font-mono">Shock Mine</span> no QG 21. Os dados são preservados como estão no arquivo.
           </li>
           <li>
             <strong className="text-slate-900">
@@ -115,7 +115,7 @@ export function TrackerLimitationsPanel({
             <strong className="text-slate-900">
               Valores incomuns preservados exatamente como no arquivo:
             </strong>{' '}
-            registros como <span className="font-mono">build_time: 3</span> em níveis iniciais de construções, <span className="font-mono">gold: 6408000</span> em <span className="font-mono">Pvt. Bullit</span> nível 6, <span className="font-mono">required_armory: 1</span> em <span className="font-mono">Rocket Choppa</span> nível 1 e <span className="font-mono">build_cost: 0</span> em <span className="font-mono">Sawmill</span> nível 1 são preservados intactos sem correções manuais.
+            registros como <span className="font-mono">build_time: 3</span> em níveis iniciais de construções, <span className="font-mono">required_armory: 1</span> em <span className="font-mono">Rocket Choppa</span> nível 1 e <span className="font-mono">build_cost: 0</span> em <span className="font-mono">Sawmill</span> nível 1 são preservados intactos sem correções manuais.
           </li>
         </ul>
       </section>

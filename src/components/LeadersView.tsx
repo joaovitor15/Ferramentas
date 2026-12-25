@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  ArrowLeft,
+  Check,
   Crown,
   LayoutGrid,
   Minus,
@@ -9,6 +9,7 @@ import {
   Shield,
   X,
 } from 'lucide-react';
+import { ScreenHeader } from './ScreenHeader';
 import { SegmentedTabs, type SegmentedTabOption } from './SegmentedTabs';
 import {
   LEADER_RARITY_SECTIONS,
@@ -34,16 +35,6 @@ interface LeadersViewProps {
   onVoltar: () => void;
 }
 
-const RARITY_ICONS: Record<LeaderRarity, React.ReactNode> = {
-  normal: <Shield className="w-5 h-5" aria-hidden="true" />,
-  elite: <Crown className="w-5 h-5" aria-hidden="true" />,
-};
-
-const RARITY_ICON_COLORS: Record<LeaderRarity, string> = {
-  normal: 'text-sky-700',
-  elite: 'text-amber-800',
-};
-
 const RARITY_TAB_OPTIONS: readonly SegmentedTabOption<RarityFilter>[] = [
   {
     value: 'todos',
@@ -62,53 +53,101 @@ const RARITY_TAB_OPTIONS: readonly SegmentedTabOption<RarityFilter>[] = [
   },
 ];
 
-interface LeaderCardProps {
+function RarityIcon({
+  raridade,
+  className = 'w-5 h-5',
+}: {
+  raridade: LeaderRarity;
+  className?: string;
+}) {
+  if (raridade === 'elite') {
+    return (
+      <Crown className={`${className} text-amber-700`} aria-hidden="true" />
+    );
+  }
+  return <Shield className={`${className} text-sky-700`} aria-hidden="true" />;
+}
+
+function LeaderCopiesControls({
+  lider,
+  copias,
+  onAlterar,
+}: {
   lider: LeaderDefinition;
   copias: number;
   onAlterar: (delta: number) => void;
-}
-
-function LeaderCard({ lider, copias, onAlterar }: LeaderCardProps) {
+}) {
   const completo = copias >= MAX_LEADER_COPIES;
-  const rotuloCategoria =
-    lider.categoria === 'sargento' ? 'SARGENTO' : 'TENENTE';
 
   return (
-    <article className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs flex flex-col justify-between gap-3.5">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <h3 className="text-base sm:text-lg font-semibold text-slate-900 leading-snug break-words">
-              {lider.nome}
-            </h3>
-            <span
-              className={`text-[11px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-md border whitespace-nowrap ${
-                lider.categoria === 'sargento'
-                  ? 'bg-sky-50 border-sky-200 text-sky-800'
-                  : 'bg-amber-50 border-amber-200 text-amber-800'
-              }`}
-            >
-              {rotuloCategoria}
-            </span>
-          </div>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Tropa: <span className="font-medium text-slate-800">{lider.tropa}</span>
-          </p>
+    <div className="flex items-center justify-between sm:justify-center gap-3">
+      <div className="flex items-center gap-2 min-w-0">
+        <div className="w-8 h-8 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0">
+          <RarityIcon raridade={lider.raridade} className="w-4 h-4" />
         </div>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => onAlterar(-1)}
+          disabled={copias <= 0}
+          title={`Remover uma cópia de ${lider.nome}`}
+          aria-label={`Remover uma cópia de ${lider.nome}`}
+          className="min-h-[40px] min-w-[38px] sm:min-h-[38px] sm:min-w-[38px] rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 active:scale-[0.96] inline-flex items-center justify-center shadow-2xs transition-all cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-white disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/50"
+        >
+          <Minus className="w-4 h-4 stroke-[2.25]" aria-hidden="true" />
+        </button>
 
         <span
-          className={`font-mono tabular-nums text-sm sm:text-base font-bold whitespace-nowrap shrink-0 px-2.5 py-1 rounded-lg border ${
-            completo
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-slate-50 border-slate-200 text-slate-800'
+          aria-label={`Cópias de ${lider.nome}: ${copias} de ${MAX_LEADER_COPIES}`}
+          className={`min-w-[44px] text-center font-mono tabular-nums text-sm font-bold ${
+            completo ? 'text-emerald-700' : 'text-slate-900'
           }`}
-          aria-label={`${copias} de ${MAX_LEADER_COPIES} cópias`}
         >
           {copias}/{MAX_LEADER_COPIES}
         </span>
-      </div>
 
-      <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-slate-100">
+        {completo ? (
+          <span
+            title="Todas as habilidades conquistadas"
+            aria-label="Todas as habilidades conquistadas"
+            className="min-h-[40px] min-w-[40px] sm:min-h-[38px] sm:min-w-[38px] inline-flex items-center justify-center text-emerald-600"
+          >
+            <Check className="w-5 h-5 stroke-[2.75]" aria-hidden="true" />
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onAlterar(1)}
+            title={`Adicionar cópia (${copias + 1}/${MAX_LEADER_COPIES})`}
+            aria-label={`Adicionar uma cópia de ${lider.nome}`}
+            className="min-h-[40px] min-w-[40px] sm:min-h-[38px] sm:min-w-[38px] rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-[0.96] text-white inline-flex items-center justify-center border border-blue-700/20 shadow-2xs transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50"
+          >
+            <Plus className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function LeaderProgressCellContent({ copias }: { copias: number }) {
+  const completo = copias >= MAX_LEADER_COPIES;
+  const faltam = Math.max(0, MAX_LEADER_COPIES - copias);
+  const pct = Math.round((copias / MAX_LEADER_COPIES) * 100);
+
+  if (completo) {
+    return (
+      <div className="py-2 px-3 text-center text-xs sm:text-sm font-semibold text-emerald-700">
+        Todas as habilidades conquistadas
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex items-center gap-3">
         <div
           className="flex-1 grid grid-cols-5 gap-1.5"
           aria-hidden="true"
@@ -117,39 +156,77 @@ function LeaderCard({ lider, copias, onAlterar }: LeaderCardProps) {
             <span
               key={idx}
               className={`h-2 rounded-full transition-colors ${
-                idx < copias
-                  ? completo
-                    ? 'bg-emerald-600'
-                    : 'bg-slate-800'
-                  : 'bg-slate-200'
+                idx < copias ? 'bg-blue-600' : 'bg-slate-200'
               }`}
             />
           ))}
         </div>
+        <span className="w-10 text-right font-mono tabular-nums text-xs font-semibold text-slate-800 shrink-0">
+          {pct}%
+        </span>
+      </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => onAlterar(-1)}
-            disabled={copias <= 0}
-            aria-label={`Remover uma cópia de ${lider.nome}`}
-            className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900 active:scale-[0.96] inline-flex items-center justify-center transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/50"
-          >
-            <Minus className="w-4 h-4" aria-hidden="true" />
-          </button>
+      <div className="w-full rounded-xl bg-slate-50 border border-slate-200 px-3 py-1.5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs text-slate-700">
+        <span className="font-semibold font-mono tabular-nums text-slate-800 whitespace-nowrap">
+          {faltam === 1 ? 'Falta 1 cópia' : `Faltam ${faltam} cópias`}
+        </span>
+        <span className="text-slate-400" aria-hidden="true">
+          –
+        </span>
+        <span
+          className={`font-medium whitespace-nowrap ${
+            copias >= 1 ? 'text-blue-700' : 'text-slate-600'
+          }`}
+        >
+          {copias >= 1 ? 'Liberado' : 'Não liberado'}
+        </span>
+      </div>
+    </div>
+  );
+}
 
-          <button
-            type="button"
-            onClick={() => onAlterar(1)}
-            disabled={completo}
-            aria-label={`Adicionar uma cópia de ${lider.nome}`}
-            className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] rounded-lg bg-slate-900 text-white hover:bg-slate-800 active:scale-[0.96] inline-flex items-center justify-center transition-all disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-slate-900 disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+function LeaderLeftSummary({
+  lider,
+  copias,
+}: {
+  lider: LeaderDefinition;
+  copias: number;
+}) {
+  const rotuloCategoria =
+    lider.categoria === 'sargento' ? 'Sargento' : 'Tenente';
+  const faltam = Math.max(0, MAX_LEADER_COPIES - copias);
+
+  return (
+    <div className="flex flex-col items-center text-center gap-2">
+      <div className="w-11 h-11 rounded-xl bg-white border border-slate-200 shadow-2xs flex items-center justify-center">
+        <RarityIcon raridade={lider.raridade} className="w-5 h-5" />
+      </div>
+
+      <div className="space-y-0.5 min-w-0">
+        <div className="text-sm font-bold text-slate-900 leading-snug break-words">
+          {lider.nome}
+        </div>
+        <div className="text-xs text-slate-500 flex items-center justify-center gap-1.5 flex-wrap">
+          <span
+            className={
+              lider.categoria === 'tenente'
+                ? 'font-semibold text-amber-800'
+                : 'font-semibold text-sky-800'
+            }
           >
-            <Plus className="w-4 h-4" aria-hidden="true" />
-          </button>
+            {rotuloCategoria}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="text-slate-600">{lider.tropa}</span>
         </div>
       </div>
-    </article>
+
+      {faltam > 0 && (
+        <div className="w-full max-w-[180px] rounded-xl bg-white border border-slate-200 shadow-2xs px-2.5 py-1.5 text-xs font-mono tabular-nums font-semibold text-slate-700">
+          {faltam === 1 ? '1 Cópia restante' : `${faltam} Cópias restantes`}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -188,27 +265,12 @@ export function LeadersView({
   };
 
   return (
-    <div className="flex-1 flex flex-col">
-      <header className="sm:sticky sm:top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2.5 sm:py-0 sm:min-h-16 flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
-          <button
-            type="button"
-            onClick={onVoltar}
-            className="min-h-[40px] px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-sm font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 hover:border-slate-400 active:scale-[0.98] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/50"
-          >
-            <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Voltar</span>
-          </button>
+    <div className="flex-1 flex flex-col bg-white text-slate-900">
+      <ScreenHeader title="Recrutamento de líderes" onVoltar={onVoltar} />
 
-          <h1 className="font-display text-[1.375rem] sm:text-[1.65rem] font-bold tracking-wide text-slate-900 leading-snug sm:leading-tight sm:truncate">
-            Recrutamento de líderes
-          </h1>
-        </div>
-      </header>
-
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-5 sm:space-y-6">
-        <div className="bg-slate-50 border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 space-y-3">
-          <div className="relative">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-5 sm:space-y-6">
+        <section className="space-y-3">
+          <div className="relative max-w-2xl mx-auto">
             <Search
               className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
               aria-hidden="true"
@@ -226,14 +288,14 @@ export function LeadersView({
                 type="button"
                 onClick={() => setBusca('')}
                 aria-label="Limpar busca"
-                className="min-h-[40px] min-w-[40px] absolute right-1 top-1/2 -translate-y-1/2 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 inline-flex items-center justify-center transition-colors"
+                className="min-h-[40px] min-w-[40px] absolute right-1 top-1/2 -translate-y-1/2 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 inline-flex items-center justify-center transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
             )}
           </div>
 
-          <div className="flex justify-center">
+          <div className="flex justify-center min-w-0">
             <SegmentedTabs
               options={RARITY_TAB_OPTIONS}
               value={filtroRaridade}
@@ -242,64 +304,181 @@ export function LeadersView({
               roleMode="tablist"
             />
           </div>
-        </div>
+        </section>
 
         {secoesVisiveis.length === 0 ? (
-          <div className="bg-slate-50 border border-slate-200 rounded-2xl p-6 text-center space-y-3">
-            <p className="text-sm sm:text-base text-slate-700">
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-8 text-center space-y-3">
+            <p className="text-sm text-slate-600">
               Nenhum líder encontrado para os filtros aplicados.
             </p>
             {temFiltroAtivo && (
               <button
                 type="button"
                 onClick={handleLimparFiltros}
-                className="min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl text-sm font-medium border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors"
+                className="min-h-[40px] px-4 py-2 rounded-xl text-sm font-medium border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
               >
                 Limpar filtros
               </button>
             )}
           </div>
         ) : (
-          <div className="space-y-5 sm:space-y-6">
+          <div className="space-y-6">
             {secoesVisiveis.map(({ secao, itens }) => (
               <section
                 key={secao.raridade}
                 aria-labelledby={`secao-${secao.raridade}-heading`}
-                className="bg-slate-50 border border-slate-200/90 rounded-2xl p-4 sm:p-6 space-y-4"
+                className="space-y-3"
               >
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center shrink-0 ${RARITY_ICON_COLORS[secao.raridade]}`}
-                  >
-                    {RARITY_ICONS[secao.raridade]}
-                  </div>
-                  <h2
-                    id={`secao-${secao.raridade}-heading`}
-                    className="font-display text-xl sm:text-2xl font-bold tracking-wide text-slate-900 leading-tight"
-                  >
-                    {secao.titulo}
-                  </h2>
+                <h2
+                  id={`secao-${secao.raridade}-heading`}
+                  className="sr-only"
+                >
+                  {secao.titulo}
+                </h2>
+
+                {/* Tabela Desktop/Tablet — exatamente igual à tabela do Progresso Boom Beach */}
+                <div className="hidden md:block overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-2xs">
+                  <table className="w-full border-collapse text-left">
+                    <thead>
+                      <tr className="bg-slate-100/90 text-slate-800 border-b border-slate-200">
+                        <th className="py-3 px-4 text-center text-xs sm:text-sm font-bold tracking-wide uppercase w-[230px] border-r border-slate-200">
+                          {secao.titulo}
+                        </th>
+                        <th className="py-3 px-4 text-center text-xs sm:text-sm font-bold tracking-wide uppercase w-[240px] border-r border-slate-200">
+                          Cópias
+                        </th>
+                        <th className="py-3 px-4 text-center text-xs sm:text-sm font-bold tracking-wide uppercase">
+                          Progresso
+                        </th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {itens.map((lider, idx) => {
+                        const copias = sanitizarCopiasLider(
+                          copiasPorLider[lider.id] ?? 0,
+                        );
+                        return (
+                          <tr
+                            key={lider.id}
+                            className={
+                              idx === 0 ? '' : 'border-t-2 border-slate-200'
+                            }
+                          >
+                            <td className="align-middle bg-slate-50/70 border-r border-slate-200 px-4 py-4">
+                              <LeaderLeftSummary
+                                lider={lider}
+                                copias={copias}
+                              />
+                            </td>
+
+                            <td className="align-middle bg-white border-r border-slate-200 px-3.5 py-3.5">
+                              <LeaderCopiesControls
+                                lider={lider}
+                                copias={copias}
+                                onAlterar={(delta) =>
+                                  onChange(
+                                    alterarCopiasLider(
+                                      copiasPorLider,
+                                      lider.id,
+                                      delta,
+                                    ),
+                                  )
+                                }
+                              />
+                            </td>
+
+                            <td className="align-middle bg-white px-5 py-3.5">
+                              <LeaderProgressCellContent copias={copias} />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
-                  {itens.map((lider) => (
-                    <LeaderCard
-                      key={lider.id}
-                      lider={lider}
-                      copias={sanitizarCopiasLider(
-                        copiasPorLider[lider.id] ?? 0,
-                      )}
-                      onAlterar={(delta) =>
-                        onChange(
-                          alterarCopiasLider(
-                            copiasPorLider,
-                            lider.id,
-                            delta,
-                          ),
-                        )
-                      }
+                {/* Layout Mobile responsivo no mesmo padrão da tabela do Progresso */}
+                <div className="md:hidden space-y-3.5">
+                  <div className="pt-1 px-1 flex items-center gap-2">
+                    <RarityIcon
+                      raridade={secao.raridade}
+                      className="w-4 h-4 shrink-0"
                     />
-                  ))}
+                    <span className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                      {secao.titulo}
+                    </span>
+                  </div>
+
+                  {itens.map((lider) => {
+                    const copias = sanitizarCopiasLider(
+                      copiasPorLider[lider.id] ?? 0,
+                    );
+                    const completo = copias >= MAX_LEADER_COPIES;
+                    const rotuloCategoria =
+                      lider.categoria === 'sargento' ? 'Sargento' : 'Tenente';
+
+                    return (
+                      <article
+                        key={lider.id}
+                        className="rounded-2xl border border-slate-200 bg-white shadow-2xs overflow-hidden"
+                      >
+                        <div className="bg-slate-50 px-4 py-3 flex items-center justify-between gap-2 border-b border-slate-200">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center shrink-0">
+                              <RarityIcon
+                                raridade={lider.raridade}
+                                className="w-4 h-4"
+                              />
+                            </div>
+                            <div className="min-w-0">
+                              <h3 className="text-sm font-bold text-slate-900 truncate">
+                                {lider.nome}
+                              </h3>
+                              <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                                <span
+                                  className={
+                                    lider.categoria === 'tenente'
+                                      ? 'font-semibold text-amber-800'
+                                      : 'font-semibold text-sky-800'
+                                  }
+                                >
+                                  {rotuloCategoria}
+                                </span>
+                                <span aria-hidden="true">·</span>
+                                <span className="truncate">{lider.tropa}</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <span
+                            className={`font-mono tabular-nums text-xs font-bold whitespace-nowrap shrink-0 ${
+                              completo ? 'text-emerald-700' : 'text-slate-800'
+                            }`}
+                          >
+                            {copias}/{MAX_LEADER_COPIES}
+                          </span>
+                        </div>
+
+                        <div className="p-3.5 space-y-3 bg-white">
+                          <LeaderCopiesControls
+                            lider={lider}
+                            copias={copias}
+                            onAlterar={(delta) =>
+                              onChange(
+                                alterarCopiasLider(
+                                  copiasPorLider,
+                                  lider.id,
+                                  delta,
+                                ),
+                              )
+                            }
+                          />
+                          <LeaderProgressCellContent copias={copias} />
+                        </div>
+                      </article>
+                    );
+                  })}
                 </div>
               </section>
             ))}

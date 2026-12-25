@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Upload, X } from 'lucide-react';
 import type {
+  ActiveUpgradesMap,
   ArmoryCapMode,
   TrackerCatalogItem,
   TrackerImportResult,
@@ -17,6 +18,7 @@ interface TrackerImportModalProps {
       hqLevel: number;
       armoryCapMode: ArmoryCapMode;
       progress: TrackerProgressMap;
+      activeUpgrades: ActiveUpgradesMap;
     },
     summaryText: string,
   ) => void;
@@ -97,6 +99,7 @@ export function TrackerImportModal({
         hqLevel: result.hqLevel ?? 1,
         armoryCapMode: result.armoryCapMode ?? 'hq_max_armory',
         progress: result.progress,
+        activeUpgrades: result.activeUpgrades ?? {},
       },
       summaryText,
     );

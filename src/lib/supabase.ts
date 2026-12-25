@@ -37,6 +37,39 @@ export interface LiderColecaoRow {
   atualizado_em: string;
 }
 
+export interface TrackerEstadoRow {
+  user_id: string;
+  hq_level: number;
+  armory_cap_mode: string;
+  progress: Record<string, unknown>;
+  active_upgrades: Record<string, unknown>;
+  hide_maxed: boolean;
+  builder_count: number;
+  updated_at: string;
+}
+
+export interface CocTrackerEstadoRow {
+  user_id: string;
+  player_tag: string;
+  language: string;
+  active_village: string;
+  hide_maxed: boolean;
+  builder_count_home: number;
+  builder_count_bb: number;
+  builder_boost_pct: number;
+  research_boost_pct: number;
+  home_state: Record<string, unknown>;
+  builder_base_state: Record<string, unknown>;
+  last_imported_at: string | null;
+  updated_at: string;
+}
+
+export interface JfEstadoRow {
+  user_id: string;
+  state: Record<string, unknown>;
+  updated_at: string;
+}
+
 function isValidSupabaseUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);

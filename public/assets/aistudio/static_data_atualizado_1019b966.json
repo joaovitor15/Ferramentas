@@ -6469,7 +6469,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 0
+          "required_armory": 0,
+          "required_hq": 1
         },
         {
           "level": 2,
@@ -6695,7 +6696,8 @@
           "build_time": 298800,
           "required_armory": 29
         }
-      ]
+      ],
+      "unlock_hq": 1
     },
     {
       "_id": 2000002,
@@ -6709,7 +6711,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 0
+          "required_armory": 0,
+          "required_hq": 2
         },
         {
           "level": 2,
@@ -6935,7 +6938,8 @@
           "build_time": 327600,
           "required_armory": 29
         }
-      ]
+      ],
+      "unlock_hq": 2
     },
     {
       "_id": 2000003,
@@ -6949,7 +6953,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 0
+          "required_armory": 0,
+          "required_hq": 5
         },
         {
           "level": 2,
@@ -7167,7 +7172,8 @@
           "build_time": 374400,
           "required_armory": 29
         }
-      ]
+      ],
+      "unlock_hq": 5
     },
     {
       "_id": 2000004,
@@ -7181,7 +7187,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 0
+          "required_armory": 0,
+          "required_hq": 8
         },
         {
           "level": 2,
@@ -7391,7 +7398,8 @@
           "build_time": 381600,
           "required_armory": 29
         }
-      ]
+      ],
+      "unlock_hq": 8
     },
     {
       "_id": 2000005,
@@ -7405,7 +7413,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 0
+          "required_armory": 0,
+          "required_hq": 11
         },
         {
           "level": 2,
@@ -7591,7 +7600,8 @@
           "build_time": 464400,
           "required_armory": 29
         }
-      ]
+      ],
+      "unlock_hq": 11
     },
     {
       "_id": 2000006,
@@ -7605,7 +7615,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 0
+          "required_armory": 0,
+          "required_hq": 15
         },
         {
           "level": 2,
@@ -7759,7 +7770,8 @@
           "build_time": 410400,
           "required_armory": 29
         }
-      ]
+      ],
+      "unlock_hq": 15
     },
     {
       "_id": 2000007,
@@ -7773,7 +7785,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 0
+          "required_armory": 0,
+          "required_hq": 16
         },
         {
           "level": 2,
@@ -7919,7 +7932,8 @@
           "build_time": 460800,
           "required_armory": 29
         }
-      ]
+      ],
+      "unlock_hq": 16
     },
     {
       "_id": 2000008,
@@ -7933,7 +7947,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 0
+          "required_armory": 0,
+          "required_hq": 18
         },
         {
           "level": 2,
@@ -8055,7 +8070,8 @@
           "build_time": 471600,
           "required_armory": 29
         }
-      ]
+      ],
+      "unlock_hq": 18
     },
     {
       "_id": 2000009,
@@ -8069,7 +8085,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 0
+          "required_armory": 0,
+          "required_hq": 19
         },
         {
           "level": 2,
@@ -8191,7 +8208,8 @@
           "build_time": 460800,
           "required_armory": 29
         }
-      ]
+      ],
+      "unlock_hq": 19
     },
     {
       "_id": 2000010,
@@ -8205,7 +8223,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 0
+          "required_armory": 0,
+          "required_hq": 20
         },
         {
           "level": 2,
@@ -8319,7 +8338,8 @@
           "build_time": 453600,
           "required_armory": 29
         }
-      ]
+      ],
+      "unlock_hq": 20
     },
     {
       "_id": 2000011,
@@ -8333,7 +8353,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 0
+          "required_armory": 0,
+          "required_hq": 21
         },
         {
           "level": 2,
@@ -8407,7 +8428,8 @@
           "build_time": 446400,
           "required_armory": 29
         }
-      ]
+      ],
+      "unlock_hq": 21
     },
     {
       "_id": 2000012,
@@ -8421,7 +8443,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 0
+          "required_armory": 0,
+          "required_hq": 22
         },
         {
           "level": 2,
@@ -8511,7 +8534,8 @@
           "build_time": 478800,
           "required_armory": 29
         }
-      ]
+      ],
+      "unlock_hq": 22
     },
     {
       "_id": 2000013,
@@ -8525,7 +8549,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 1
+          "required_armory": 1,
+          "required_hq": 24
         },
         {
           "level": 2,
@@ -8751,7 +8776,8 @@
           "build_time": 504000,
           "required_armory": 29
         }
-      ]
+      ],
+      "unlock_hq": 24
     }
   ],
   "gunboat_abilities": [
@@ -8767,7 +8793,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 0
+          "required_armory": 0,
+          "required_hq": 1
         },
         {
           "level": 2,
@@ -8993,7 +9020,8 @@
           "build_time": 262800,
           "required_armory": 29
         }
-      ]
+      ],
+      "unlock_hq": 1
     },
     {
       "_id": 3000002,
@@ -9007,7 +9035,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 0
+          "required_armory": 0,
+          "required_hq": 3
         },
         {
           "level": 2,
@@ -9057,7 +9086,8 @@
           "build_time": 147600,
           "required_armory": 18
         }
-      ]
+      ],
+      "unlock_hq": 3
     },
     {
       "_id": 3000003,
@@ -9071,7 +9101,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 0
+          "required_armory": 0,
+          "required_hq": 4
         },
         {
           "level": 2,
@@ -9297,7 +9328,8 @@
           "build_time": 331200,
           "required_armory": 29
         }
-      ]
+      ],
+      "unlock_hq": 4
     },
     {
       "_id": 3000004,
@@ -9311,7 +9343,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 0
+          "required_armory": 0,
+          "required_hq": 7
         },
         {
           "level": 2,
@@ -9369,7 +9402,8 @@
           "build_time": 262800,
           "required_armory": 27
         }
-      ]
+      ],
+      "unlock_hq": 7
     },
     {
       "_id": 3000005,
@@ -9383,7 +9417,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 0
+          "required_armory": 0,
+          "required_hq": 10
         },
         {
           "level": 2,
@@ -9577,7 +9612,8 @@
           "build_time": 334800,
           "required_armory": 29
         }
-      ]
+      ],
+      "unlock_hq": 10
     },
     {
       "_id": 3000006,
@@ -9591,7 +9627,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 0
+          "required_armory": 0,
+          "required_hq": 14
         },
         {
           "level": 2,
@@ -9649,7 +9686,8 @@
           "build_time": 154800,
           "required_armory": 25
         }
-      ]
+      ],
+      "unlock_hq": 14
     },
     {
       "_id": 3000007,
@@ -9663,7 +9701,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 0
+          "required_armory": 0,
+          "required_hq": 19
         },
         {
           "level": 2,
@@ -9769,7 +9808,8 @@
           "build_time": 432000,
           "required_armory": 29
         }
-      ]
+      ],
+      "unlock_hq": 19
     }
   ],
   "mines": [
@@ -9785,7 +9825,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 0
+          "required_armory": 0,
+          "required_hq": 2
         },
         {
           "level": 2,
@@ -10011,7 +10052,8 @@
           "build_time": 151200,
           "required_armory": 29
         }
-      ]
+      ],
+      "unlock_hq": 2
     },
     {
       "_id": 4000002,
@@ -10025,7 +10067,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 0
+          "required_armory": 0,
+          "required_hq": 12
         },
         {
           "level": 2,
@@ -10219,7 +10262,8 @@
           "build_time": 194400,
           "required_armory": 29
         }
-      ]
+      ],
+      "unlock_hq": 12
     },
     {
       "_id": 4000003,
@@ -10233,7 +10277,8 @@
             "gold": 0
           },
           "build_time": 0,
-          "required_armory": 0
+          "required_armory": 0,
+          "required_hq": 17
         },
         {
           "level": 2,
@@ -10307,7 +10352,8 @@
           "build_time": 133200,
           "required_armory": 29
         }
-      ]
+      ],
+      "unlock_hq": 17
     }
   ],
   "heroes": [
@@ -10542,7 +10588,7 @@
           "required_hq": 29
         }
       ],
-      "id": 5000001
+      "unlock_hq": 4
     },
     {
       "_id": 5000002,
@@ -10742,7 +10788,8 @@
           "build_time": 187200,
           "required_hq": 29
         }
-      ]
+      ],
+      "unlock_hq": 8
     },
     {
       "_id": 5000003,
@@ -10910,7 +10957,8 @@
           "build_time": 237600,
           "required_hq": 29
         }
-      ]
+      ],
+      "unlock_hq": 15
     },
     {
       "_id": 5000004,
@@ -10961,7 +11009,7 @@
         {
           "level": 6,
           "build_cost": {
-            "gold": 6408000
+            "gold": 6400000
           },
           "build_time": 144000,
           "required_hq": 21
@@ -11038,7 +11086,8 @@
           "build_time": 201600,
           "required_hq": 29
         }
-      ]
+      ],
+      "unlock_hq": 19
     },
     {
       "_id": 5000005,
@@ -11198,7 +11247,8 @@
           "build_time": 244800,
           "required_hq": 29
         }
-      ]
+      ],
+      "unlock_hq": 24
     }
   ]
 }
