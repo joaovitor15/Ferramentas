@@ -1,5 +1,6 @@
 import { ChevronRight } from 'lucide-react';
 import type { AppScreen } from '../types/resources';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface HomeViewProps {
   onAbrirTela: (tela: Exclude<AppScreen, 'home'>) => void;
@@ -9,10 +10,11 @@ export function HomeView({ onAbrirTela }: HomeViewProps) {
   return (
     <div className="flex-1 flex flex-col">
       <header className="bg-white border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-6">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-6 flex items-center justify-between gap-4">
           <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-wide text-slate-900 leading-tight">
             Ferramentas
           </h1>
+          <PWAInstallButton />
         </div>
       </header>
 
