@@ -9,11 +9,13 @@ import type {
 } from '../types/tracker';
 import { HQ_ITEM_ID } from '../utils/trackerData';
 import {
+  loadSavedTrackerState,
   sanitizeActiveUpgradesMap,
   sanitizeProgressMap,
 } from '../utils/trackerStorage';
 
 const TABLE_NAME = 'bb_tracker_estado';
+const TRACKER_STORAGE_KEY = 'boom-beach-static-tracker-state-v2';
 const DEBOUNCE_MS = 800;
 
 const SELECT_COLUMNS = [
@@ -118,6 +120,7 @@ export function useTrackerSync(
   const skipNextSaveRef = useRef<boolean>(false);
   const pendingOfflineSaveRef = useRef<boolean>(false);
   const pendingInitialLoadRef = useRef<boolean>(false);
+  const dirtyLocalRef = useRef<boolean>(false);
   const debounceTimerRef = useRef<number | null>(null);
   const saveSequenceRef = useRef<number>(0);
   const lastCloudUpdatedAtRef = useRef<string | null>(null);
@@ -172,6 +175,7 @@ export function useTrackerSync(
           return;
         }
 
+        dirtyLocalRef.current = false;
         lastCloudUpdatedAtRef.current = updatedAtIso;
         pendingOfflineSaveRef.current = false;
       } catch {
@@ -201,6 +205,13 @@ export function useTrackerSync(
           hydratedUserIdRef.current = targetUserId;
           pendingInitialLoadRef.current = true;
         }
+        return;
+      }
+
+      if (
+        onlyIfNewer &&
+        (dirtyLocalRef.current || debounceTimerRef.current !== null)
+      ) {
         return;
       }
 
@@ -238,10 +249,16 @@ export function useTrackerSync(
             return;
           }
 
+          if (dirtyLocalRef.current) {
+            await salvarNaNuvem(targetUserId, latestSnapshotRef.current);
+            return;
+          }
+
           lastCloudUpdatedAtRef.current = remoteUpdatedAt;
           const cloudSnapshot = rowToSnapshot(data, latestCatalogRef.current);
           const resolvedExpired = onHydrateRef.current(cloudSnapshot);
           // Se algum timer expirou enquanto o usuário esteve fora, deixa o próximo save atualizar a nuvem
+          dirtyLocalRef.current = resolvedExpired;
           skipNextSaveRef.current = !resolvedExpired;
         } else if (!onlyIfNewer && hasLocalTrackerData(latestSnapshotRef.current)) {
           await salvarNaNuvem(targetUserId, latestSnapshotRef.current);
@@ -258,13 +275,13 @@ export function useTrackerSync(
 
   // Carga inicial assim que usuário, catálogo e localStorage estiverem prontos
   useEffect(() => {
-    cancelarDebounce();
-
     if (!userId || !supabase) {
+      cancelarDebounce();
       hydratedUserIdRef.current = null;
       skipNextSaveRef.current = false;
       pendingOfflineSaveRef.current = false;
       pendingInitialLoadRef.current = false;
+      dirtyLocalRef.current = false;
       lastCloudUpdatedAtRef.current = null;
       return;
     }
@@ -276,10 +293,6 @@ export function useTrackerSync(
     if (hydratedUserIdRef.current !== userId) {
       void carregarDaNuvem(userId, false);
     }
-
-    return () => {
-      cancelarDebounce();
-    };
   }, [userId, catalogReady, localHydrated, cancelarDebounce, carregarDaNuvem]);
 
   // Salvamento automático com debounce sempre que o estado do tracker mudar
@@ -297,6 +310,7 @@ export function useTrackerSync(
       return;
     }
 
+    dirtyLocalRef.current = true;
     cancelarDebounce();
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -308,10 +322,6 @@ export function useTrackerSync(
       debounceTimerRef.current = null;
       void salvarNaNuvem(userId, latestSnapshotRef.current);
     }, DEBOUNCE_MS);
-
-    return () => {
-      cancelarDebounce();
-    };
   }, [
     snapshot,
     userId,
@@ -321,18 +331,46 @@ export function useTrackerSync(
     salvarNaNuvem,
   ]);
 
-  // Reconexão offline/online + atualização suave ao voltar para a aba (PC <-> celular)
+  // Flush automático ao sair da tela (desmontar) para não perder edição recente
+  useEffect(() => {
+    const effectUserId = userId;
+    return () => {
+      const hadPendingTimer = debounceTimerRef.current !== null;
+      cancelarDebounce();
+      if (
+        effectUserId &&
+        supabase &&
+        activeUserIdRef.current === effectUserId &&
+        (hadPendingTimer || dirtyLocalRef.current)
+      ) {
+        void salvarNaNuvem(effectUserId, latestSnapshotRef.current);
+      }
+    };
+  }, [userId, cancelarDebounce, salvarNaNuvem]);
+
+  // Reconexão offline/online, flush em pagehide/aba oculta e sincronização entre abas
   useEffect(() => {
     if (!userId || !supabase || !catalogReady || !localHydrated) {
       return;
     }
+
+    const flushPendingSave = () => {
+      const hadPendingTimer = debounceTimerRef.current !== null;
+      cancelarDebounce();
+      if (
+        (hadPendingTimer || dirtyLocalRef.current || pendingOfflineSaveRef.current) &&
+        hydratedUserIdRef.current === userId
+      ) {
+        void salvarNaNuvem(userId, latestSnapshotRef.current);
+      }
+    };
 
     const handleOffline = () => {
       cancelarDebounce();
     };
 
     const handleOnline = () => {
-      if (pendingOfflineSaveRef.current) {
+      if (pendingOfflineSaveRef.current || dirtyLocalRef.current) {
         void salvarNaNuvem(userId, latestSnapshotRef.current);
       } else if (pendingInitialLoadRef.current) {
         void carregarDaNuvem(userId, false);
@@ -340,24 +378,60 @@ export function useTrackerSync(
     };
 
     const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingSave();
+        return;
+      }
       if (
         document.visibilityState === 'visible' &&
         debounceTimerRef.current === null &&
         !pendingOfflineSaveRef.current &&
+        !dirtyLocalRef.current &&
         hydratedUserIdRef.current === userId
       ) {
         void carregarDaNuvem(userId, true);
       }
     };
 
+    const handleStorage = (event: StorageEvent) => {
+      if (
+        event.key !== TRACKER_STORAGE_KEY ||
+        !event.newValue ||
+        event.newValue === event.oldValue
+      ) {
+        return;
+      }
+      if (dirtyLocalRef.current || debounceTimerRef.current !== null) {
+        return;
+      }
+      if (latestCatalogRef.current.length === 0) {
+        return;
+      }
+      try {
+        const saved = loadSavedTrackerState(latestCatalogRef.current);
+        skipNextSaveRef.current = true;
+        onHydrateRef.current({
+          ...saved,
+          hideMaxed: latestSnapshotRef.current.hideMaxed,
+          builderCount: latestSnapshotRef.current.builderCount,
+        });
+      } catch {
+        // Ignora conteúdo inválido vindo de outra aba
+      }
+    };
+
     window.addEventListener('offline', handleOffline);
     window.addEventListener('online', handleOnline);
+    window.addEventListener('pagehide', flushPendingSave);
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('storage', handleStorage);
 
     return () => {
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
+      window.removeEventListener('pagehide', flushPendingSave);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('storage', handleStorage);
     };
   }, [
     userId,

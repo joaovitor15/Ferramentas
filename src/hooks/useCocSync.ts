@@ -8,11 +8,13 @@ import type {
   CocVillageKey,
 } from '../types/coc';
 import {
+  loadSavedCocState,
   sanitizeCocBoostPct,
   sanitizeVillageState,
 } from '../utils/cocStorage';
 
 const TABLE_NAME = 'coc_tracker_estado';
+const COC_STORAGE_KEY = 'coc-progress-tracker-state-v1';
 const DEBOUNCE_MS = 800;
 
 const SELECT_COLUMNS = [
@@ -133,6 +135,7 @@ export function useCocSync(
   const skipNextSaveRef = useRef<boolean>(false);
   const pendingOfflineSaveRef = useRef<boolean>(false);
   const pendingInitialLoadRef = useRef<boolean>(false);
+  const dirtyLocalRef = useRef<boolean>(false);
   const debounceTimerRef = useRef<number | null>(null);
   const saveSequenceRef = useRef<number>(0);
   const lastCloudUpdatedAtRef = useRef<string | null>(null);
@@ -187,6 +190,7 @@ export function useCocSync(
           return;
         }
 
+        dirtyLocalRef.current = false;
         lastCloudUpdatedAtRef.current = updatedAtIso;
         pendingOfflineSaveRef.current = false;
       } catch {
@@ -216,6 +220,13 @@ export function useCocSync(
           hydratedUserIdRef.current = targetUserId;
           pendingInitialLoadRef.current = true;
         }
+        return;
+      }
+
+      if (
+        onlyIfNewer &&
+        (dirtyLocalRef.current || debounceTimerRef.current !== null)
+      ) {
         return;
       }
 
@@ -253,9 +264,15 @@ export function useCocSync(
             return;
           }
 
+          if (dirtyLocalRef.current) {
+            await salvarNaNuvem(targetUserId, latestStateRef.current);
+            return;
+          }
+
           lastCloudUpdatedAtRef.current = remoteUpdatedAt;
           const cloudState = rowToState(data, latestCatalogRef.current);
           const resolvedExpired = onHydrateRef.current(cloudState);
+          dirtyLocalRef.current = resolvedExpired;
           skipNextSaveRef.current = !resolvedExpired;
         } else if (!onlyIfNewer && hasLocalCocData(latestStateRef.current)) {
           await salvarNaNuvem(targetUserId, latestStateRef.current);
@@ -272,13 +289,13 @@ export function useCocSync(
 
   // Carga inicial assim que usuário, catálogo e localStorage estiverem prontos
   useEffect(() => {
-    cancelarDebounce();
-
     if (!userId || !supabase) {
+      cancelarDebounce();
       hydratedUserIdRef.current = null;
       skipNextSaveRef.current = false;
       pendingOfflineSaveRef.current = false;
       pendingInitialLoadRef.current = false;
+      dirtyLocalRef.current = false;
       lastCloudUpdatedAtRef.current = null;
       return;
     }
@@ -290,10 +307,6 @@ export function useCocSync(
     if (hydratedUserIdRef.current !== userId) {
       void carregarDaNuvem(userId, false);
     }
-
-    return () => {
-      cancelarDebounce();
-    };
   }, [userId, catalogReady, localHydrated, cancelarDebounce, carregarDaNuvem]);
 
   // Salvamento automático com debounce sempre que o estado do tracker mudar
@@ -311,6 +324,7 @@ export function useCocSync(
       return;
     }
 
+    dirtyLocalRef.current = true;
     cancelarDebounce();
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -322,10 +336,6 @@ export function useCocSync(
       debounceTimerRef.current = null;
       void salvarNaNuvem(userId, latestStateRef.current);
     }, DEBOUNCE_MS);
-
-    return () => {
-      cancelarDebounce();
-    };
   }, [
     state,
     userId,
@@ -335,18 +345,46 @@ export function useCocSync(
     salvarNaNuvem,
   ]);
 
-  // Reconexão offline/online + atualização suave ao voltar para a aba (PC <-> celular)
+  // Flush automático ao sair da tela (desmontar) para não perder edição recente
+  useEffect(() => {
+    const effectUserId = userId;
+    return () => {
+      const hadPendingTimer = debounceTimerRef.current !== null;
+      cancelarDebounce();
+      if (
+        effectUserId &&
+        supabase &&
+        activeUserIdRef.current === effectUserId &&
+        (hadPendingTimer || dirtyLocalRef.current)
+      ) {
+        void salvarNaNuvem(effectUserId, latestStateRef.current);
+      }
+    };
+  }, [userId, cancelarDebounce, salvarNaNuvem]);
+
+  // Reconexão offline/online, flush em pagehide/aba oculta e sincronização entre abas
   useEffect(() => {
     if (!userId || !supabase || !catalogReady || !localHydrated) {
       return;
     }
+
+    const flushPendingSave = () => {
+      const hadPendingTimer = debounceTimerRef.current !== null;
+      cancelarDebounce();
+      if (
+        (hadPendingTimer || dirtyLocalRef.current || pendingOfflineSaveRef.current) &&
+        hydratedUserIdRef.current === userId
+      ) {
+        void salvarNaNuvem(userId, latestStateRef.current);
+      }
+    };
 
     const handleOffline = () => {
       cancelarDebounce();
     };
 
     const handleOnline = () => {
-      if (pendingOfflineSaveRef.current) {
+      if (pendingOfflineSaveRef.current || dirtyLocalRef.current) {
         void salvarNaNuvem(userId, latestStateRef.current);
       } else if (pendingInitialLoadRef.current) {
         void carregarDaNuvem(userId, false);
@@ -354,24 +392,56 @@ export function useCocSync(
     };
 
     const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingSave();
+        return;
+      }
       if (
         document.visibilityState === 'visible' &&
         debounceTimerRef.current === null &&
         !pendingOfflineSaveRef.current &&
+        !dirtyLocalRef.current &&
         hydratedUserIdRef.current === userId
       ) {
         void carregarDaNuvem(userId, true);
       }
     };
 
+    const handleStorage = (event: StorageEvent) => {
+      if (
+        event.key !== COC_STORAGE_KEY ||
+        !event.newValue ||
+        event.newValue === event.oldValue
+      ) {
+        return;
+      }
+      if (dirtyLocalRef.current || debounceTimerRef.current !== null) {
+        return;
+      }
+      if (latestCatalogRef.current.length === 0) {
+        return;
+      }
+      try {
+        const nextState = loadSavedCocState(latestCatalogRef.current);
+        skipNextSaveRef.current = true;
+        onHydrateRef.current(nextState);
+      } catch {
+        // Ignora conteúdo inválido vindo de outra aba
+      }
+    };
+
     window.addEventListener('offline', handleOffline);
     window.addEventListener('online', handleOnline);
+    window.addEventListener('pagehide', flushPendingSave);
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('storage', handleStorage);
 
     return () => {
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
+      window.removeEventListener('pagehide', flushPendingSave);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('storage', handleStorage);
     };
   }, [
     userId,

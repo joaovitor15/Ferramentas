@@ -71,6 +71,11 @@ interface NormalizedQuote {
 
 const QUOTES_CACHE_TTL_MS = 60_000;
 let quotesCache: { data: NormalizedQuote[]; fetchedAt: number } | null = null;
+let inFlightQuotesFetch: Promise<
+  | { ok: true; quotes: NormalizedQuote[] }
+  | { ok: false; status: number; error: string }
+> | null = null;
+let quotesSyncInProgress = false;
 
 function normalizeQuotesPayload(raw: unknown): NormalizedQuote[] | null {
   if (!Array.isArray(raw)) return null;
@@ -162,6 +167,11 @@ async function createApp() {
     }
   });
 
+  app.get('/api/health', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true });
+  });
+
   app.get('/api/cotacoes', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     if (!isSameOriginRequest(req)) {
@@ -181,39 +191,71 @@ async function createApp() {
 
     const targetUrl = getAllowedQuotesUrl();
     if (!targetUrl) {
+      if (quotesCache) {
+        res.json({ quotes: quotesCache.data, cached: true, stale: true });
+        return;
+      }
       res.status(503).json({ error: 'URL da planilha Google não configurada.' });
       return;
     }
 
-    try {
-      const response = await fetch(targetUrl, {
-        method: 'GET',
-        redirect: 'follow',
-        signal: AbortSignal.timeout(25_000),
-      });
-      const text = await response.text();
-      if (text.trim().startsWith('<')) {
-        res.status(502).json({
-          error:
-            'A planilha negou acesso. Verifique se a implantação do Apps Script está como "Qualquer pessoa".',
-        });
-        return;
-      }
-      const parsed: unknown = JSON.parse(text);
-      const normalized = normalizeQuotesPayload(parsed);
-      if (!normalized) {
-        res.status(502).json({
-          error: 'Formato inesperado retornado pela planilha Google.',
-        });
-        return;
-      }
-      quotesCache = { data: normalized, fetchedAt: Date.now() };
-      res.json({ quotes: normalized, cached: false });
-    } catch {
-      res.status(502).json({
-        error: 'Não foi possível buscar cotações da planilha agora.',
-      });
+    if (!inFlightQuotesFetch) {
+      inFlightQuotesFetch = (async () => {
+        try {
+          const response = await fetch(targetUrl, {
+            method: 'GET',
+            redirect: 'follow',
+            signal: AbortSignal.timeout(25_000),
+          });
+          const text = await response.text();
+          if (text.trim().startsWith('<')) {
+            return {
+              ok: false as const,
+              status: 502,
+              error:
+                'A planilha negou acesso. Verifique se a implantação do Apps Script está como "Qualquer pessoa".',
+            };
+          }
+          const parsed: unknown = JSON.parse(text);
+          const normalized = normalizeQuotesPayload(parsed);
+          if (!normalized) {
+            return {
+              ok: false as const,
+              status: 502,
+              error: 'Formato inesperado retornado pela planilha Google.',
+            };
+          }
+          quotesCache = { data: normalized, fetchedAt: Date.now() };
+          return { ok: true as const, quotes: normalized };
+        } catch (err) {
+          const isTimeout =
+            err instanceof Error &&
+            (err.name === 'TimeoutError' || err.name === 'AbortError');
+          return {
+            ok: false as const,
+            status: isTimeout ? 504 : 502,
+            error: isTimeout
+              ? 'A planilha demorou mais que o esperado para responder.'
+              : 'Não foi possível buscar cotações da planilha agora.',
+          };
+        } finally {
+          inFlightQuotesFetch = null;
+        }
+      })();
     }
+
+    const result = await inFlightQuotesFetch;
+    if (result.ok) {
+      res.json({ quotes: result.quotes, cached: false });
+      return;
+    }
+
+    if (quotesCache) {
+      res.json({ quotes: quotesCache.data, cached: true, stale: true });
+      return;
+    }
+
+    res.status(result.status).json({ error: result.error });
   });
 
   app.post('/api/cotacoes', express.json({ limit: '16kb' }), async (req, res) => {
@@ -227,6 +269,13 @@ async function createApp() {
     const action = body.action;
     if (action !== 'sync' && action !== 'add' && action !== 'delete') {
       res.status(400).json({ error: 'Ação inválida.' });
+      return;
+    }
+
+    if (action === 'sync' && quotesSyncInProgress) {
+      res.status(409).json({
+        error: 'Já existe uma sincronização da planilha em andamento.',
+      });
       return;
     }
 
@@ -245,6 +294,10 @@ async function createApp() {
     if (!targetUrl) {
       res.status(503).json({ error: 'URL da planilha Google não configurada.' });
       return;
+    }
+
+    if (action === 'sync') {
+      quotesSyncInProgress = true;
     }
 
     try {
@@ -266,8 +319,6 @@ async function createApp() {
         return;
       }
       const parsed: unknown = JSON.parse(text);
-      quotesCache = null;
-
       const normalized = normalizeQuotesPayload(parsed);
       if (normalized) {
         quotesCache = { data: normalized, fetchedAt: Date.now() };
@@ -282,6 +333,7 @@ async function createApp() {
           return;
         }
       }
+      quotesCache = null;
       res.json({ ok: true });
     } catch (err) {
       const isTimeout =
@@ -292,8 +344,42 @@ async function createApp() {
           ? 'A planilha demorou mais que o esperado para recalcular. Clique em Atualizar em alguns segundos.'
           : 'Não foi possível comunicar com a planilha Google agora.',
       });
+    } finally {
+      if (action === 'sync') {
+        quotesSyncInProgress = false;
+      }
     }
   });
+
+  app.use(
+    (
+      err: unknown,
+      req: express.Request,
+      res: express.Response,
+      next: express.NextFunction,
+    ) => {
+      if (!req.path.startsWith('/api/')) {
+        next(err);
+        return;
+      }
+      const isJsonSyntaxError =
+        err instanceof SyntaxError &&
+        typeof err === 'object' &&
+        err !== null &&
+        'status' in err &&
+        err.status === 400;
+      if (res.headersSent) {
+        next(err);
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(isJsonSyntaxError ? 400 : 500).json({
+        error: isJsonSyntaxError
+          ? 'Formato de requisição inválido.'
+          : 'Erro interno no servidor.',
+      });
+    },
+  );
 
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');

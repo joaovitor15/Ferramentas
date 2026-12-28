@@ -13,10 +13,11 @@ export function ToastNotice({
   undoLabel = 'Desfazer',
   className = '',
 }: ToastNoticeProps) {
+  const hasCustomZ = /\bz-(?:\[[^\]]+\]|\d+|auto)\b/.test(className);
   return (
     <div
       role="status"
-      className={`fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:max-w-md z-40 ${className}`.trim()}
+      className={`fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:max-w-md ${hasCustomZ ? '' : 'z-40'} ${className}`.trim()}
     >
       <div className="bg-white border border-slate-300 rounded-xl px-4 py-3 shadow-lg shadow-slate-900/10 flex items-center justify-between gap-3">
         <span className="text-xs sm:text-sm font-medium text-slate-800">

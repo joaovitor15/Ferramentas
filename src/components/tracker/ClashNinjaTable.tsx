@@ -5,6 +5,7 @@ import type {
   ItemGroupPlan,
 } from '../../types/tracker';
 import { formatBuildTimeSeconds } from '../../utils/trackerData';
+import type { UpgradeCalcTarget } from './UpgradeResourceResultModal';
 import {
   GroupLeftSummary,
   InlineResourceList,
@@ -23,6 +24,7 @@ interface ClashNinjaTableProps {
   onStartUpgrade: (itemId: number, instanceIndex: number) => void;
   onCompleteUpgrade: (timer: ActiveUpgradeTimer) => void;
   onEditUpgradeTimer: (timer: ActiveUpgradeTimer, label: string) => void;
+  onCalculateUpgrade: (target: UpgradeCalcTarget) => void;
 }
 
 export function ClashNinjaTable({
@@ -35,6 +37,7 @@ export function ClashNinjaTable({
   onStartUpgrade,
   onCompleteUpgrade,
   onEditUpgradeTimer,
+  onCalculateUpgrade,
 }: ClashNinjaTableProps) {
   if (groups.length === 0) {
     return (
@@ -164,6 +167,7 @@ export function ClashNinjaTable({
                           onStartUpgrade={onStartUpgrade}
                           onCompleteUpgrade={onCompleteUpgrade}
                           onEditUpgradeTimer={onEditUpgradeTimer}
+                          onCalculateUpgrade={onCalculateUpgrade}
                         />
                       </td>
 
@@ -296,6 +300,7 @@ export function ClashNinjaTable({
                       onStartUpgrade={onStartUpgrade}
                       onCompleteUpgrade={onCompleteUpgrade}
                       onEditUpgradeTimer={onEditUpgradeTimer}
+                      onCalculateUpgrade={onCalculateUpgrade}
                     />
                     <InstanceUpgradesCellContent
                       instance={inst}

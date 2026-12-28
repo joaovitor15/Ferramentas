@@ -6,8 +6,10 @@ import {
   parseEntradaNumerica,
   sanitizarEntradaNumerica,
 } from '../utils/calculator';
+import { carregarEstadoSalvo } from '../utils/storage';
 
 const TABLE_NAME = 'calculadora_estado';
+const CALC_STORAGE_KEY = 'boom-beach-calc-state-v1';
 const DEBOUNCE_MS = 800;
 
 const SELECT_COLUMNS_FULL = [
@@ -177,6 +179,7 @@ export function useCloudSync(
   const skipNextSaveRef = useRef<boolean>(false);
   const pendingOfflineSaveRef = useRef<boolean>(false);
   const pendingInitialLoadRef = useRef<boolean>(false);
+  const dirtyLocalRef = useRef<boolean>(false);
   const debounceTimerRef = useRef<number | null>(null);
   const saveSequenceRef = useRef<number>(0);
   const latestEstadoRef = useRef<CalculatorState>(estado);
@@ -238,6 +241,7 @@ export function useCloudSync(
           return;
         }
 
+        dirtyLocalRef.current = Boolean(error);
         pendingOfflineSaveRef.current = Boolean(error);
       } catch {
         if (
@@ -301,6 +305,11 @@ export function useCloudSync(
         hydratedUserIdRef.current = targetUserId;
 
         if (query.data) {
+          if (dirtyLocalRef.current) {
+            await salvarNaNuvem(targetUserId, latestEstadoRef.current);
+            return;
+          }
+          dirtyLocalRef.current = false;
           skipNextSaveRef.current = true;
           onHydrateRef.current(
             linhaParaEstado(query.data, latestEstadoRef.current.arsenal.nivelTropa),
@@ -319,23 +328,19 @@ export function useCloudSync(
   );
 
   useEffect(() => {
-    cancelarDebounce();
-
     if (!userId || !supabase) {
+      cancelarDebounce();
       hydratedUserIdRef.current = null;
       skipNextSaveRef.current = false;
       pendingOfflineSaveRef.current = false;
       pendingInitialLoadRef.current = false;
+      dirtyLocalRef.current = false;
       return;
     }
 
     if (hydratedUserIdRef.current !== userId) {
       void carregarDaNuvem(userId);
     }
-
-    return () => {
-      cancelarDebounce();
-    };
   }, [userId, cancelarDebounce, carregarDaNuvem]);
 
   useEffect(() => {
@@ -352,6 +357,7 @@ export function useCloudSync(
       return;
     }
 
+    dirtyLocalRef.current = true;
     cancelarDebounce();
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -363,35 +369,91 @@ export function useCloudSync(
       debounceTimerRef.current = null;
       void salvarNaNuvem(userId, latestEstadoRef.current);
     }, DEBOUNCE_MS);
-
-    return () => {
-      cancelarDebounce();
-    };
   }, [estado, userId, cancelarDebounce, salvarNaNuvem]);
+
+  // Flush automático ao sair da tela (desmontar) para não perder edição recente
+  useEffect(() => {
+    const effectUserId = userId;
+    return () => {
+      const hadPendingTimer = debounceTimerRef.current !== null;
+      cancelarDebounce();
+      if (
+        effectUserId &&
+        supabase &&
+        activeUserIdRef.current === effectUserId &&
+        (hadPendingTimer || dirtyLocalRef.current)
+      ) {
+        void salvarNaNuvem(effectUserId, latestEstadoRef.current);
+      }
+    };
+  }, [userId, cancelarDebounce, salvarNaNuvem]);
 
   useEffect(() => {
     if (!userId || !supabase) {
       return;
     }
 
+    const flushPendingSave = () => {
+      const hadPendingTimer = debounceTimerRef.current !== null;
+      cancelarDebounce();
+      if (
+        (hadPendingTimer || dirtyLocalRef.current || pendingOfflineSaveRef.current) &&
+        hydratedUserIdRef.current === userId
+      ) {
+        void salvarNaNuvem(userId, latestEstadoRef.current);
+      }
+    };
+
     const handleOffline = () => {
       cancelarDebounce();
     };
 
     const handleOnline = () => {
-      if (pendingOfflineSaveRef.current) {
+      if (pendingOfflineSaveRef.current || dirtyLocalRef.current) {
         void salvarNaNuvem(userId, latestEstadoRef.current);
       } else if (pendingInitialLoadRef.current) {
         void carregarDaNuvem(userId);
       }
     };
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingSave();
+      }
+    };
+
+    const handleStorage = (event: StorageEvent) => {
+      if (
+        event.key !== CALC_STORAGE_KEY ||
+        !event.newValue ||
+        event.newValue === event.oldValue
+      ) {
+        return;
+      }
+      if (dirtyLocalRef.current || debounceTimerRef.current !== null) {
+        return;
+      }
+      try {
+        const nextState = carregarEstadoSalvo();
+        skipNextSaveRef.current = true;
+        onHydrateRef.current(nextState);
+      } catch {
+        // Ignora conteúdo inválido vindo de outra aba
+      }
+    };
+
     window.addEventListener('offline', handleOffline);
     window.addEventListener('online', handleOnline);
+    window.addEventListener('pagehide', flushPendingSave);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('storage', handleStorage);
 
     return () => {
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
+      window.removeEventListener('pagehide', flushPendingSave);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('storage', handleStorage);
     };
   }, [userId, cancelarDebounce, carregarDaNuvem, salvarNaNuvem]);
 }

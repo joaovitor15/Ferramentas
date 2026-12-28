@@ -1,6 +1,7 @@
 import {
   ArrowUp,
   Bomb,
+  Calculator,
   Check,
   Crosshair,
   Crown,
@@ -12,6 +13,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { ResourceIcon } from '../../ResourceIcons';
+import type { UpgradeCalcTarget } from '../UpgradeResourceResultModal';
 import type {
   ActiveUpgradeTimer,
   InstanceUpgradePlan,
@@ -324,6 +326,7 @@ export function InstanceLevelControls({
   onStartUpgrade,
   onCompleteUpgrade,
   onEditUpgradeTimer,
+  onCalculateUpgrade,
 }: {
   group: ItemGroupPlan;
   instance: InstanceUpgradePlan;
@@ -331,6 +334,7 @@ export function InstanceLevelControls({
   onStartUpgrade: (itemId: number, instanceIndex: number) => void;
   onCompleteUpgrade: (timer: ActiveUpgradeTimer) => void;
   onEditUpgradeTimer: (timer: ActiveUpgradeTimer, label: string) => void;
+  onCalculateUpgrade: (target: UpgradeCalcTarget) => void;
 }) {
   const activeTimer = instance.activeUpgrade;
   const canUpgrade = instance.currentLevel < instance.upgradableMaxLevel;
@@ -349,6 +353,9 @@ export function InstanceLevelControls({
       ? `${group.item.name} #${instance.instanceIndex + 1}`
       : group.item.name;
 
+  const calcNextLevel = instance.remainingLevels[0] ?? null;
+  const calcAfterActive = Boolean(activeTimer && calcNextLevel);
+
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between sm:justify-center gap-3">
@@ -358,13 +365,34 @@ export function InstanceLevelControls({
               #{instance.instanceIndex + 1}
             </span>
           )}
-          <div className="w-8 h-8 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-600 shrink-0">
-            <ItemTypeIcon
-              category={group.item.category}
-              type={group.item.type}
-              className="w-4 h-4"
-            />
-          </div>
+          <button
+            type="button"
+            disabled={!calcNextLevel}
+            onClick={() => {
+              if (!calcNextLevel) return;
+              onCalculateUpgrade({
+                label: timerLabel,
+                level: calcNextLevel.level,
+                costs: calcNextLevel.build_cost,
+                afterActiveUpgrade: calcAfterActive,
+              });
+            }}
+            title={
+              calcNextLevel
+                ? calcAfterActive
+                  ? `Calcular recursos para ${timerLabel} Nv ${calcNextLevel.level} (após melhoria ativa)`
+                  : `Calcular recursos para ${timerLabel} Nv ${calcNextLevel.level}`
+                : 'No nível máximo disponível para este QG'
+            }
+            aria-label={
+              calcNextLevel
+                ? `Calcular recursos para ${timerLabel} nível ${calcNextLevel.level}`
+                : `Calculadora desabilitada para ${timerLabel}: nível máximo`
+            }
+            className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl bg-amber-50 hover:bg-amber-100 active:scale-[0.96] border border-amber-200/90 hover:border-amber-300 text-amber-700 inline-flex items-center justify-center shrink-0 transition-all cursor-pointer shadow-2xs disabled:opacity-35 disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:cursor-not-allowed disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/50"
+          >
+            <Calculator className="w-4 h-4" aria-hidden="true" />
+          </button>
         </div>
 
         <div className="flex items-center gap-2.5">

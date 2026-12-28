@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import {
   ArrowUp,
   Bomb,
@@ -13,6 +13,7 @@ import {
   Swords,
   Warehouse,
   Wrench,
+  X,
   Zap,
 } from 'lucide-react';
 import type {
@@ -34,6 +35,7 @@ import {
   getCocUpgradeProgressPercent,
   getPresentCocResourceKeys,
 } from '../../utils/cocData';
+import { getCocEntityImageSrc } from './cocBuildingImages';
 import { CocResourceIcon } from './CocResourceIcons';
 
 interface CocTableProps {
@@ -216,12 +218,14 @@ function InstanceUpgradesCell({
   language,
   hallShort,
   nowMs,
+  onOpenAllLevels,
 }: {
   group: CocItemGroupPlan;
   instance: CocInstancePlan;
   language: CocLanguage;
   hallShort: string;
   nowMs: number;
+  onOpenAllLevels: (group: CocItemGroupPlan, instance: CocInstancePlan) => void;
 }) {
   const activeTimer = instance.activeUpgrade;
 
@@ -298,10 +302,22 @@ function InstanceUpgradesCell({
           </div>
 
           {hiddenCount > 0 && (
-            <div className="text-[11px] text-center text-slate-500 font-medium">
-              {language === 'pt'
-                ? `+ ${hiddenCount} níveis seguintes incluídos no total abaixo`
-                : `+ ${hiddenCount} more levels included in total below`}
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={() => onOpenAllLevels(group, instance)}
+                className="rounded-lg px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:text-blue-800 bg-blue-50/70 hover:bg-blue-100/80 border border-blue-200/80 transition-colors cursor-pointer"
+              >
+                {language === 'pt'
+                  ? `+ ${hiddenCount} ${
+                      hiddenCount === 1
+                        ? 'nível seguinte incluído'
+                        : 'níveis seguintes incluídos'
+                    } no total abaixo`
+                  : `+ ${hiddenCount} more ${
+                      hiddenCount === 1 ? 'level' : 'levels'
+                    } included in total below`}
+              </button>
             </div>
           )}
 
@@ -390,9 +406,24 @@ function InstanceLevelControls({
               #{instance.instanceIndex + 1}
             </span>
           )}
-          <div className="w-8 h-8 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-600 shrink-0">
-            <CocItemIcon item={group.item} className="w-4 h-4" />
-          </div>
+          {(() => {
+            const imgSrc = getCocEntityImageSrc(group.item.id, instance.currentLevel);
+            if (imgSrc) {
+              return (
+                <img
+                  src={imgSrc}
+                  alt={timerLabel}
+                  draggable={false}
+                  className="w-9 h-9 object-contain shrink-0 select-none drop-shadow-2xs"
+                />
+              );
+            }
+            return (
+              <div className="w-8 h-8 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-600 shrink-0">
+                <CocItemIcon item={group.item} className="w-4 h-4" />
+              </div>
+            );
+          })()}
         </div>
 
         <div className="flex items-center gap-2.5">
@@ -483,9 +514,25 @@ function GroupLeftSummary({
 
   return (
     <div className="flex flex-col items-center text-center gap-2.5">
-      <div className="w-11 h-11 rounded-xl bg-white border border-slate-200 shadow-2xs flex items-center justify-center text-slate-700">
-        <CocItemIcon item={group.item} className="w-5 h-5" />
-      </div>
+      {(() => {
+        const displayLevel = group.instances[0]?.currentLevel ?? 0;
+        const imgSrc = getCocEntityImageSrc(group.item.id, displayLevel);
+        if (imgSrc) {
+          return (
+            <img
+              src={imgSrc}
+              alt={itemName}
+              draggable={false}
+              className="w-16 h-16 object-contain select-none drop-shadow-2xs"
+            />
+          );
+        }
+        return (
+          <div className="w-11 h-11 rounded-xl bg-white border border-slate-200 shadow-2xs flex items-center justify-center text-slate-700">
+            <CocItemIcon item={group.item} className="w-5 h-5" />
+          </div>
+        );
+      })()}
 
       <div className="space-y-0.5">
         <div className="text-sm font-bold text-slate-900 leading-snug">
@@ -555,6 +602,157 @@ function GroupLeftSummary({
   );
 }
 
+function AllLevelsModal({
+  group,
+  instance,
+  language,
+  onClose,
+}: {
+  group: CocItemGroupPlan;
+  instance: CocInstancePlan;
+  language: CocLanguage;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  const itemName = getCocItemLabel(group.item, language);
+  const title =
+    group.instanceCount > 1
+      ? `${itemName} #${instance.instanceIndex + 1}`
+      : itemName;
+  const imgSrc = getCocEntityImageSrc(group.item.id, instance.currentLevel);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="coc-all-levels-modal-title"
+    >
+      <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 bg-slate-50/80">
+          <div className="flex items-center gap-3 min-w-0">
+            {imgSrc ? (
+              <img
+                src={imgSrc}
+                alt={title}
+                draggable={false}
+                className="w-12 h-12 object-contain shrink-0 select-none drop-shadow-2xs"
+              />
+            ) : (
+              <div className="w-11 h-11 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-700 shrink-0">
+                <CocItemIcon item={group.item} className="w-5 h-5" />
+              </div>
+            )}
+            <div className="min-w-0">
+              <h2
+                id="coc-all-levels-modal-title"
+                className="text-base sm:text-lg font-bold text-slate-900 truncate"
+              >
+                {title}
+              </h2>
+              <p className="text-xs text-slate-600 font-mono tabular-nums">
+                {group.item.category === 'supercharge' ? 'SC' : language === 'pt' ? 'Nv' : 'Lv'}{' '}
+                {instance.currentLevel}/{instance.maxAllowedLevel}
+                {' · '}
+                {instance.remainingCount}{' '}
+                {language === 'pt'
+                  ? instance.remainingCount === 1
+                    ? 'nível restante'
+                    : 'níveis restantes'
+                  : instance.remainingCount === 1
+                    ? 'level remaining'
+                    : 'levels remaining'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={language === 'pt' ? 'Fechar' : 'Close'}
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-5 h-5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="p-5 overflow-y-auto flex-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-1.5">
+            {instance.remainingLevels.map((lv) => {
+              const blocked = lv.level > instance.upgradableMaxLevel;
+              return (
+                <UpgradeStepRow
+                  key={lv.level}
+                  item={group.item}
+                  lv={lv}
+                  language={language}
+                  blocked={blocked}
+                />
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-3">
+          <div
+            title={`Tempo total: ${formatNumber(instance.totalBuildTimeSeconds)} segundos`}
+            className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-700"
+          >
+            <span className="font-semibold font-mono tabular-nums text-slate-900 whitespace-nowrap">
+              {instance.remainingCount}{' '}
+              {language === 'pt'
+                ? instance.remainingCount === 1
+                  ? 'Nível'
+                  : 'Níveis'
+                : instance.remainingCount === 1
+                  ? 'Level'
+                  : 'Levels'}
+            </span>
+            <span className="text-slate-400" aria-hidden="true">
+              –
+            </span>
+            <InlineCocCostList
+              costs={instance.resourceTotals}
+              language={language}
+              size="xs"
+            />
+            {instance.totalBuildTimeSeconds > 0 && (
+              <>
+                <span className="text-slate-400" aria-hidden="true">
+                  –
+                </span>
+                <span className="font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                  {formatBuildTimeSeconds(instance.totalBuildTimeSeconds)}
+                </span>
+              </>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl border border-slate-200 bg-white px-4 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+          >
+            {language === 'pt' ? 'Fechar' : 'Close'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function CocTable({
   sectionHeaderLabel,
   groups,
@@ -566,6 +764,18 @@ export function CocTable({
   onCompleteUpgrade,
   onEditUpgradeTimer,
 }: CocTableProps) {
+  const [allLevelsTarget, setAllLevelsTarget] = useState<{
+    group: CocItemGroupPlan;
+    instance: CocInstancePlan;
+  } | null>(null);
+
+  const handleOpenAllLevels = (
+    group: CocItemGroupPlan,
+    instance: CocInstancePlan,
+  ) => {
+    setAllLevelsTarget({ group, instance });
+  };
+
   if (groups.length === 0) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-slate-50 p-8 text-center text-sm text-slate-600">
@@ -661,6 +871,7 @@ export function CocTable({
                           language={language}
                           hallShort={hallShort}
                           nowMs={nowMs}
+                          onOpenAllLevels={handleOpenAllLevels}
                         />
                       </td>
                     </tr>
@@ -698,9 +909,25 @@ export function CocTable({
               <section className="rounded-2xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
                 <div className="bg-slate-50 px-4 py-3 flex items-center justify-between gap-2 border-b border-slate-200">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-700 shrink-0">
-                      <CocItemIcon item={group.item} className="w-4 h-4" />
-                    </div>
+                    {(() => {
+                      const displayLevel = group.instances[0]?.currentLevel ?? 0;
+                      const imgSrc = getCocEntityImageSrc(group.item.id, displayLevel);
+                      if (imgSrc) {
+                        return (
+                          <img
+                            src={imgSrc}
+                            alt={itemName}
+                            draggable={false}
+                            className="w-11 h-11 object-contain shrink-0 select-none drop-shadow-2xs"
+                          />
+                        );
+                      }
+                      return (
+                        <div className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-700 shrink-0">
+                          <CocItemIcon item={group.item} className="w-4 h-4" />
+                        </div>
+                      );
+                    })()}
                     <div className="min-w-0">
                       <h3 className="text-sm font-bold text-slate-900 truncate">
                         {itemName}
@@ -744,6 +971,7 @@ export function CocTable({
                         language={language}
                         hallShort={hallShort}
                         nowMs={nowMs}
+                        onOpenAllLevels={handleOpenAllLevels}
                       />
                     </div>
                   ))}
@@ -753,6 +981,15 @@ export function CocTable({
           );
         })}
       </div>
+
+      {allLevelsTarget && (
+        <AllLevelsModal
+          group={allLevelsTarget.group}
+          instance={allLevelsTarget.instance}
+          language={language}
+          onClose={() => setAllLevelsTarget(null)}
+        />
+      )}
     </div>
   );
 }

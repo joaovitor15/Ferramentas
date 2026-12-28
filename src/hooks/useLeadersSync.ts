@@ -14,9 +14,11 @@ import {
   resolverMapaCopiasDeLinhasNuvem,
   sanitizarCopiasLider,
 } from '../utils/leaders';
+import { carregarLideresSalvos } from '../utils/leadersStorage';
 
 const TABLE_NAME = 'lideres_colecao';
 const LEGACY_TABLE_NAME = 'sargentos_colecao';
+const LEADERS_STORAGE_KEY = 'boom-beach-lideres-colecao-v1';
 const DEBOUNCE_MS = 400;
 
 function clonarMapa(mapa: LeaderCopiesMap): LeaderCopiesMap {
@@ -37,6 +39,7 @@ export function useLeadersSync(
   const skipNextSyncRef = useRef<boolean>(false);
   const pendingOfflineSyncRef = useRef<boolean>(false);
   const pendingInitialLoadRef = useRef<boolean>(false);
+  const dirtyLocalRef = useRef<boolean>(false);
   const debounceTimerRef = useRef<number | null>(null);
   const syncSequenceRef = useRef<number>(0);
   const syncedSnapshotRef = useRef<LeaderCopiesMap>(criarMapaCopiasInicial());
@@ -96,6 +99,7 @@ export function useLeadersSync(
         }
 
         if (alterados.length === 0) {
+          dirtyLocalRef.current = false;
           pendingOfflineSyncRef.current = false;
           return;
         }
@@ -117,6 +121,7 @@ export function useLeadersSync(
         }
 
         syncedSnapshotRef.current = clonarMapa(snapshot);
+        dirtyLocalRef.current = false;
         pendingOfflineSyncRef.current = false;
       } catch {
         if (
@@ -194,6 +199,11 @@ export function useLeadersSync(
           syncedSnapshotRef.current = migradoDeLegado
             ? criarMapaCopiasInicial()
             : clonarMapa(mapaNuvem);
+          if (dirtyLocalRef.current) {
+            await sincronizarComNuvem(targetUserId, latestMapRef.current, migradoDeLegado);
+            return;
+          }
+          dirtyLocalRef.current = migradoDeLegado && possuiAlgumaCopiaSalva(mapaNuvem);
           skipNextSyncRef.current = true;
           onHydrateRef.current(mapaNuvem);
           if (migradoDeLegado && possuiAlgumaCopiaSalva(mapaNuvem)) {
@@ -236,13 +246,13 @@ export function useLeadersSync(
   );
 
   useEffect(() => {
-    cancelarDebounce();
-
     if (!userId || !supabase) {
+      cancelarDebounce();
       hydratedUserIdRef.current = null;
       skipNextSyncRef.current = false;
       pendingOfflineSyncRef.current = false;
       pendingInitialLoadRef.current = false;
+      dirtyLocalRef.current = false;
       syncedSnapshotRef.current = criarMapaCopiasInicial();
       return;
     }
@@ -250,10 +260,6 @@ export function useLeadersSync(
     if (hydratedUserIdRef.current !== userId) {
       void carregarDaNuvem(userId);
     }
-
-    return () => {
-      cancelarDebounce();
-    };
   }, [userId, cancelarDebounce, carregarDaNuvem]);
 
   useEffect(() => {
@@ -270,6 +276,7 @@ export function useLeadersSync(
       return;
     }
 
+    dirtyLocalRef.current = true;
     cancelarDebounce();
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -281,35 +288,92 @@ export function useLeadersSync(
       debounceTimerRef.current = null;
       void sincronizarComNuvem(userId, latestMapRef.current);
     }, DEBOUNCE_MS);
-
-    return () => {
-      cancelarDebounce();
-    };
   }, [copiasPorLider, userId, cancelarDebounce, sincronizarComNuvem]);
+
+  // Flush automático ao sair da tela (desmontar) para não perder edição recente
+  useEffect(() => {
+    const effectUserId = userId;
+    return () => {
+      const hadPendingTimer = debounceTimerRef.current !== null;
+      cancelarDebounce();
+      if (
+        effectUserId &&
+        supabase &&
+        activeUserIdRef.current === effectUserId &&
+        (hadPendingTimer || dirtyLocalRef.current)
+      ) {
+        void sincronizarComNuvem(effectUserId, latestMapRef.current);
+      }
+    };
+  }, [userId, cancelarDebounce, sincronizarComNuvem]);
 
   useEffect(() => {
     if (!userId || !supabase) {
       return;
     }
 
+    const flushPendingSync = () => {
+      const hadPendingTimer = debounceTimerRef.current !== null;
+      cancelarDebounce();
+      if (
+        (hadPendingTimer || dirtyLocalRef.current || pendingOfflineSyncRef.current) &&
+        hydratedUserIdRef.current === userId
+      ) {
+        void sincronizarComNuvem(userId, latestMapRef.current);
+      }
+    };
+
     const handleOffline = () => {
       cancelarDebounce();
     };
 
     const handleOnline = () => {
-      if (pendingOfflineSyncRef.current) {
+      if (pendingOfflineSyncRef.current || dirtyLocalRef.current) {
         void sincronizarComNuvem(userId, latestMapRef.current);
       } else if (pendingInitialLoadRef.current) {
         void carregarDaNuvem(userId);
       }
     };
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingSync();
+      }
+    };
+
+    const handleStorage = (event: StorageEvent) => {
+      if (
+        event.key !== LEADERS_STORAGE_KEY ||
+        !event.newValue ||
+        event.newValue === event.oldValue
+      ) {
+        return;
+      }
+      if (dirtyLocalRef.current || debounceTimerRef.current !== null) {
+        return;
+      }
+      try {
+        const nextMap = carregarLideresSalvos();
+        syncedSnapshotRef.current = clonarMapa(nextMap);
+        skipNextSyncRef.current = true;
+        onHydrateRef.current(nextMap);
+      } catch {
+        // Ignora conteúdo inválido vindo de outra aba
+      }
+    };
+
     window.addEventListener('offline', handleOffline);
     window.addEventListener('online', handleOnline);
+    window.addEventListener('pagehide', flushPendingSync);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('storage', handleStorage);
 
     return () => {
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
+      window.removeEventListener('pagehide', flushPendingSync);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('storage', handleStorage);
     };
   }, [userId, cancelarDebounce, carregarDaNuvem, sincronizarComNuvem]);
 }

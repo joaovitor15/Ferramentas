@@ -47,6 +47,11 @@ import {
   loadSavedTrackerState,
   saveTrackerState,
 } from '../../utils/trackerStorage';
+import type {
+  CalculatorState,
+  ComparisonMode,
+  ResourceKey,
+} from '../../types/resources';
 import { BulkEditLevelsModal } from './BulkEditLevelsModal';
 import { ClashNinjaTable } from './ClashNinjaTable';
 import { EditUpgradeTimerModal } from './EditUpgradeTimerModal';
@@ -56,6 +61,7 @@ import {
   getNextHqExtraUnlockNames,
 } from './HqOverviewPanel';
 import { MaxHqProjectionPanel } from './MaxHqProjectionPanel';
+import { ResourceBalancesModal } from './ResourceBalancesModal';
 import { TrackerImportModal } from './TrackerImportModal';
 import { TrackerResourcesSidebar } from './TrackerResourcesSidebar';
 import { TrackerSettingsModal } from './TrackerSettingsModal';
@@ -63,14 +69,26 @@ import {
   type PendingUpgradeConfirm,
   UpgradeConfirmModal,
 } from './UpgradeConfirmModal';
+import {
+  type UpgradeCalcTarget,
+  UpgradeResourceResultModal,
+} from './UpgradeResourceResultModal';
 
 type TrackerTabKey = Exclude<TrackerSectionKey, 'all'> | 'max_hq';
 
 interface TrackerViewProps {
   user: User | null;
   onVoltar: () => void;
-  onAbrirCalculadora: () => void;
   onAbrirRecrutamento: () => void;
+  calculatorState: CalculatorState;
+  modoComparacao: ComparisonMode;
+  onModoComparacaoChange: (modo: ComparisonMode) => void;
+  onBaseChange: (recurso: ResourceKey, valor: string) => void;
+  onBarcoChange: (recurso: ResourceKey, valor: string) => void;
+  onLimparRecursos: () => void;
+  temRecursosPreenchidos: boolean;
+  initialOpenCalculadora?: boolean;
+  onInitialCalculadoraHandled?: () => void;
 }
 
 const SECTION_ICONS: Record<Exclude<TrackerSectionKey, 'all'>, React.ReactNode> =
@@ -87,8 +105,16 @@ const SECTION_ICONS: Record<Exclude<TrackerSectionKey, 'all'>, React.ReactNode> 
 export function TrackerView({
   user,
   onVoltar,
-  onAbrirCalculadora,
   onAbrirRecrutamento,
+  calculatorState,
+  modoComparacao,
+  onModoComparacaoChange,
+  onBaseChange,
+  onBarcoChange,
+  onLimparRecursos,
+  temRecursosPreenchidos,
+  initialOpenCalculadora = false,
+  onInitialCalculadoraHandled,
 }: TrackerViewProps) {
   const [catalog, setCatalog] = useState<TrackerCatalogItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -109,12 +135,21 @@ export function TrackerView({
   const [quickEditOpen, setQuickEditOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [calculatorModalOpen, setCalculatorModalOpen] = useState(false);
+  const [calcResultTarget, setCalcResultTarget] =
+    useState<UpgradeCalcTarget | null>(null);
   const [editingTimerState, setEditingTimerState] = useState<{
     timer: ActiveUpgradeTimer;
     label: string;
   } | null>(null);
   const [pendingUpgradeConfirm, setPendingUpgradeConfirm] =
     useState<PendingUpgradeConfirm | null>(null);
+
+  useEffect(() => {
+    if (!initialOpenCalculadora) return;
+    setCalculatorModalOpen(true);
+    onInitialCalculadoraHandled?.();
+  }, [initialOpenCalculadora, onInitialCalculadoraHandled]);
 
   const [noticeText, setNoticeText] = useState<string | null>(null);
   const [undoSnapshot, setUndoSnapshot] = useState<SavedTrackerState | null>(
@@ -419,6 +454,13 @@ export function TrackerView({
     return raw.targetLevel === nextHqLevelData.level ? raw : null;
   }, [activeUpgrades, nextHqLevelData]);
 
+  const calcHqLevelData = useMemo(() => {
+    if (!hqItem || hqLevel >= hqMaxLevel) return null;
+    const targetLevel = hqActiveUpgrade ? hqLevel + 2 : hqLevel + 1;
+    if (targetLevel > hqMaxLevel) return null;
+    return hqItem.levels.find((lv) => lv.level === targetLevel) ?? null;
+  }, [hqItem, hqLevel, hqMaxLevel, hqActiveUpgrade]);
+
   const nextHqExtraUnlockNames = useMemo(() => {
     if (!nextHqLevelData) return [];
     const hqUnlockIds = new Set(
@@ -565,6 +607,25 @@ export function TrackerView({
     return active;
   }, [allGroups]);
 
+  const completedSections = useMemo(() => {
+    const unlocked = new Set<Exclude<TrackerSectionKey, 'all'>>();
+    const hasPending = new Set<Exclude<TrackerSectionKey, 'all'>>();
+    for (const group of allGroups) {
+      if (!group.unlocked || group.item.id === HQ_ITEM_ID) continue;
+      unlocked.add(group.item.section);
+      if (!group.isFullyMaxedForCap) {
+        hasPending.add(group.item.section);
+      }
+    }
+    const completed = new Set<Exclude<TrackerSectionKey, 'all'>>();
+    for (const secKey of unlocked) {
+      if (!hasPending.has(secKey)) {
+        completed.add(secKey);
+      }
+    }
+    return completed;
+  }, [allGroups]);
+
   const sectionTabOptions = useMemo<
     readonly SegmentedTabOption<TrackerTabKey>[]
   >(() => {
@@ -582,6 +643,7 @@ export function TrackerView({
         value: sec.key,
         label: running > 0 ? `${sec.labelPt} · ↑${running}` : sec.labelPt,
         icon: SECTION_ICONS[sec.key],
+        completed: completedSections.has(sec.key),
       };
     });
 
@@ -594,7 +656,7 @@ export function TrackerView({
     }
 
     return base;
-  }, [sectionActiveCounts, isAtMaxHq, hqMaxLevel]);
+  }, [sectionActiveCounts, completedSections, isAtMaxHq, hqMaxLevel]);
 
   const sectionMeta = getSectionMeta(activeCategorySection);
 
@@ -651,6 +713,7 @@ export function TrackerView({
               hqLevel={hqLevel}
               hqMaxLevel={hqMaxLevel}
               nextHqLevelData={nextHqLevelData}
+              calcHqLevelData={calcHqLevelData}
               nextHqExtraUnlockNames={nextHqExtraUnlockNames}
               hqActiveUpgrade={hqActiveUpgrade}
               nowMs={nowMs}
@@ -663,8 +726,9 @@ export function TrackerView({
               onEditHqUpgradeTimer={(timer) =>
                 setEditingTimerState({ timer, label: 'Quartel-General' })
               }
+              onCalculateUpgrade={setCalcResultTarget}
               onOpenQuickEdit={() => setQuickEditOpen(true)}
-              onOpenCalculadora={onAbrirCalculadora}
+              onOpenCalculadora={() => setCalculatorModalOpen(true)}
               onOpenRecrutamento={onAbrirRecrutamento}
             />
 
@@ -724,6 +788,7 @@ export function TrackerView({
                     onEditUpgradeTimer={(timer, label) =>
                       setEditingTimerState({ timer, label })
                     }
+                    onCalculateUpgrade={setCalcResultTarget}
                   />
                 </div>
 
@@ -787,6 +852,30 @@ export function TrackerView({
         catalog={catalog}
         onClose={() => setImportModalOpen(false)}
         onImport={actions.handleImportApply}
+      />
+
+      {/* Modal de Calculadora de Recursos (somente Base e Barco dos nativos) */}
+      <ResourceBalancesModal
+        open={calculatorModalOpen}
+        estado={calculatorState}
+        temDadosPreenchidos={temRecursosPreenchidos}
+        onBaseChange={onBaseChange}
+        onBarcoChange={onBarcoChange}
+        onLimparTudo={onLimparRecursos}
+        onClose={() => setCalculatorModalOpen(false)}
+      />
+
+      {/* Modal de Resultado para item ou QG específico */}
+      <UpgradeResourceResultModal
+        target={calcResultTarget}
+        estado={calculatorState}
+        modoComparacao={modoComparacao}
+        onModoComparacaoChange={onModoComparacaoChange}
+        onEditBalances={() => {
+          setCalcResultTarget(null);
+          setCalculatorModalOpen(true);
+        }}
+        onClose={() => setCalcResultTarget(null)}
       />
 
       {noticeText && (

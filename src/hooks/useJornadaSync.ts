@@ -301,6 +301,17 @@ export function useJornadaSync(
   useEffect(() => {
     if (!userId || !supabase || !localHydrated) return;
 
+    const flushPendingSave = () => {
+      const hadPendingTimer = debounceTimerRef.current !== null;
+      cancelarDebounce();
+      if (
+        (hadPendingTimer || dirtyLocalRef.current || pendingOfflineSaveRef.current) &&
+        hydratedUserIdRef.current === userId
+      ) {
+        void salvarNaNuvem(userId, latestStateRef.current);
+      }
+    };
+
     const handleOffline = () => {
       cancelarDebounce();
     };
@@ -314,6 +325,10 @@ export function useJornadaSync(
     };
 
     const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingSave();
+        return;
+      }
       if (
         document.visibilityState === 'visible' &&
         debounceTimerRef.current === null &&
@@ -326,7 +341,13 @@ export function useJornadaSync(
     };
 
     const handleStorage = (event: StorageEvent) => {
-      if (event.key !== JF_STORAGE_KEY || !event.newValue) return;
+      if (
+        event.key !== JF_STORAGE_KEY ||
+        !event.newValue ||
+        event.newValue === event.oldValue
+      ) {
+        return;
+      }
       try {
         const parsed = JSON.parse(event.newValue) as unknown;
         const sanitized = sanitizeJfState(parsed);
@@ -346,12 +367,14 @@ export function useJornadaSync(
 
     window.addEventListener('offline', handleOffline);
     window.addEventListener('online', handleOnline);
+    window.addEventListener('pagehide', flushPendingSave);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('storage', handleStorage);
 
     return () => {
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
+      window.removeEventListener('pagehide', flushPendingSave);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('storage', handleStorage);
     };
